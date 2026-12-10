@@ -30,14 +30,28 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var currentPage = "SCHEDULE"
     private var liveCall: Call? = null
+    private var liveLoading = false
+    private var liveCountText: TextView? = null
+    private var liveEmptyText: TextView? = null
+
+    private data class LiveCardViews(
+        val card: LinearLayout,
+        val time: TextView,
+        val score: TextView,
+        val sets: TextView
+    )
+
+    private val liveCards = LinkedHashMap<String, LiveCardViews>()
 
     private val countryCache = ConcurrentHashMap<String, String>()
+    private val playerNameCache = ConcurrentHashMap<String, String>()
+    private val profileLoaded = ConcurrentHashMap<String, Boolean>()
 
     private val liveRefreshRunnable = object : Runnable {
         override fun run() {
             if (currentPage == "LIVE") {
                 loadLive()
-                handler.postDelayed(this, 15000)
+                handler.postDelayed(this, 3000)
             }
         }
     }
@@ -51,6 +65,7 @@ class MainActivity : Activity() {
     )
 
     private data class LiveMatch(
+        val matchId: String,
         val player1Id: String,
         val player2Id: String,
         val name1: String,
@@ -199,6 +214,41 @@ class MainActivity : Activity() {
     private fun openLive() {
         currentPage = "LIVE"
         updateTabs()
+
+        liveCall?.cancel()
+        liveLoading = false
+        liveCards.clear()
+        content.removeAllViews()
+
+        addText("LIVE МАТЧИ", 21f, Color.WHITE, true)
+        addText(
+            "Текущие матчи • обновление каждые 3 секунды",
+            13f,
+            Color.rgb(145, 165, 185)
+        )
+
+        liveCountText = makeText(
+            "Загрузка LIVE...",
+            13f,
+            Color.rgb(145, 165, 185)
+        )
+        liveCountText?.setPadding(0, dp(8), 0, dp(8))
+        content.addView(liveCountText)
+
+        liveEmptyText = makeText(
+            "Сейчас нет подходящих LIVE-матчей.",
+            15f,
+            Color.rgb(190, 205, 220)
+        )
+        liveEmptyText?.gravity = Gravity.CENTER
+        liveEmptyText?.setPadding(dp(18), dp(25), dp(18), dp(25))
+        liveEmptyText?.background = roundedBackground(
+            Color.rgb(20, 36, 57),
+            16
+        )
+        liveEmptyText?.visibility = ViewGroup.GONE
+        content.addView(liveEmptyText)
+
         startLiveRefresh()
     }
 
@@ -357,16 +407,8 @@ class MainActivity : Activity() {
     // ---------------- LIVE ----------------
 
     private fun loadLive() {
-        liveCall?.cancel()
-
-        content.removeAllViews()
-        addText("LIVE МАТЧИ", 21f, Color.WHITE, true)
-        addText(
-            "Текущие матчи • обновление каждые 15 секунд",
-            13f,
-            Color.rgb(145, 165, 185)
-        )
-        addText("Загрузка LIVE...", 15f)
+        if (liveLoading || currentPage != "LIVE") return
+        liveLoading = true
 
         val request = Request.Builder()
             .url("https://tabletennis.setkacup.com/api/Matches/widget/en")
@@ -379,13 +421,12 @@ class MainActivity : Activity() {
 
             override fun onFailure(call: Call, e: IOException) {
                 runOnUiThread {
+                    liveLoading = false
                     if (currentPage != "LIVE" || call.isCanceled()) {
                         return@runOnUiThread
                     }
 
-                    content.removeAllViews()
-                    addText("LIVE МАТЧИ", 21f, Color.WHITE, true)
-                    addText("Не удалось загрузить LIVE. Повторная попытка через 15 секунд.", 15f)
+                    liveCountText?.text = "Не удалось обновить данные. Повтор через 3 секунды."
                 }
             }
 
@@ -396,10 +437,9 @@ class MainActivity : Activity() {
 
                 if (!successful) {
                     runOnUiThread {
+                        liveLoading = false
                         if (currentPage == "LIVE") {
-                            content.removeAllViews()
-                            addText("LIVE МАТЧИ", 21f, Color.WHITE, true)
-                            addText("Ошибка сервера: $code", 15f)
+                            liveCountText?.text = "Ошибка сервера: $code"
                         }
                     }
                     return
@@ -413,18 +453,13 @@ class MainActivity : Activity() {
                     for (i in 0 until array.length()) {
                         val match = array.getJSONObject(i)
 
-                        if (match.optInt("statusId", 0) != 2) {
-                            continue
-                        }
+                        if (match.optInt("statusId", 0) != 2) continue
 
-                        val player1 = match.optJSONObject("player1")
-                            ?: continue
-                        val player2 = match.optJSONObject("player2")
-                            ?: continue
+                        val player1 = match.optJSONObject("player1") ?: continue
+                        val player2 = match.optJSONObject("player2") ?: continue
 
                         val male1 = player1.optBoolean("gender", false)
                         val male2 = player2.optBoolean("gender", false)
-
                         if (!male1 || !male2) continue
 
                         val id1 = player1.optString("id", "")
@@ -441,8 +476,7 @@ class MainActivity : Activity() {
                         ).trim()
 
                         val sets = mutableListOf<String>()
-                        val setArray = match.optJSONArray("setScores")
-                            ?: JSONArray()
+                        val setArray = match.optJSONArray("setScores") ?: JSONArray()
 
                         for (j in 0 until setArray.length()) {
                             val set = setArray.optJSONObject(j) ?: continue
@@ -453,6 +487,7 @@ class MainActivity : Activity() {
 
                         liveMatches.add(
                             LiveMatch(
+                                match.optString("id", ""),
                                 id1,
                                 id2,
                                 name1,
@@ -464,28 +499,33 @@ class MainActivity : Activity() {
                             )
                         )
 
-                        if (id1.isNotBlank() && id1 != "0") {
-                            playerIds.add(id1)
-                        }
-                        if (id2.isNotBlank() && id2 != "0") {
-                            playerIds.add(id2)
-                        }
+                        if (id1.isNotBlank() && id1 != "0") playerIds.add(id1)
+                        if (id2.isNotBlank() && id2 != "0") playerIds.add(id2)
                     }
 
                     resolveCountries(playerIds) { countries ->
+                        val localizedMatches = liveMatches.map { match ->
+                            val russianName1 = playerNameCache[match.player1Id].orEmpty()
+                            val russianName2 = playerNameCache[match.player2Id].orEmpty()
+                            match.copy(
+                                name1 = russianName1.ifBlank { match.name1 },
+                                name2 = russianName2.ifBlank { match.name2 }
+                            )
+                        }
+
                         runOnUiThread {
+                            liveLoading = false
                             if (currentPage == "LIVE") {
-                                showLiveMatches(liveMatches, countries)
+                                showLiveMatches(localizedMatches, countries)
                             }
                         }
                     }
 
                 } catch (e: Exception) {
                     runOnUiThread {
+                        liveLoading = false
                         if (currentPage == "LIVE") {
-                            content.removeAllViews()
-                            addText("LIVE МАТЧИ", 21f, Color.WHITE, true)
-                            addText("Ошибка обработки LIVE: ${e.message}", 15f)
+                            liveCountText?.text = "Ошибка обработки LIVE: ${e.message}"
                         }
                     }
                 }
@@ -497,39 +537,41 @@ class MainActivity : Activity() {
         matches: List<LiveMatch>,
         countries: Map<String, String>
     ) {
-        content.removeAllViews()
-
-        addText("LIVE МАТЧИ", 21f, Color.WHITE, true)
-        addText(
-            "Текущие матчи • автообновление 15 сек.",
-            13f,
-            Color.rgb(145, 165, 185)
-        )
-
-        var shown = 0
-
-        for (match in matches) {
+        val filtered = matches.filter { match ->
             val country1 = countries[match.player1Id] ?: ""
             val country2 = countries[match.player2Id] ?: ""
+            !isExcludedCountry(country1) && !isExcludedCountry(country2)
+        }
 
-            if (isExcludedCountry(country1) ||
-                isExcludedCountry(country2)) {
-                continue
+        val activeIds = filtered.map { it.matchId }.toSet()
+
+        // Убираем только карточки завершившихся матчей.
+        val removedIds = liveCards.keys.filter { it !in activeIds }
+        for (id in removedIds) {
+            val oldCard = liveCards.remove(id)
+            if (oldCard != null) {
+                content.removeView(oldCard.card)
+            }
+        }
+
+        // Обновляем существующие карточки или добавляем новые.
+        for (match in filtered) {
+            val id = match.matchId
+            if (id.isBlank()) continue
+
+            val views = liveCards[id] ?: createLiveCard(match).also {
+                liveCards[id] = it
+                content.addView(it.card)
             }
 
-            addLiveCard(match)
-            shown++
+            updateLiveCard(views, match)
         }
 
-        if (shown == 0) {
-            addEmptyMessage("Сейчас нет подходящих LIVE-матчей.")
-        } else {
-            addText(
-                "Активных матчей: $shown",
-                13f,
-                Color.rgb(145, 165, 185)
-            )
-        }
+        liveCountText?.text =
+            "Активных матчей: ${filtered.size}  •  обновлено"
+
+        liveEmptyText?.visibility =
+            if (filtered.isEmpty()) ViewGroup.VISIBLE else ViewGroup.GONE
     }
 
     // ---------------- ПРОВЕРКА СТРАН ----------------
@@ -539,7 +581,7 @@ class MainActivity : Activity() {
         onComplete: (Map<String, String>) -> Unit
     ) {
         val missing = playerIds.filter {
-            !countryCache.containsKey(it)
+            !profileLoaded.containsKey(it)
         }
 
         if (missing.isEmpty()) {
@@ -558,6 +600,8 @@ class MainActivity : Activity() {
 
                 override fun onFailure(call: Call, e: IOException) {
                     countryCache[playerId] = ""
+                    playerNameCache[playerId] = ""
+                    profileLoaded[playerId] = true
                     finishCountryLookup(remaining, onComplete)
                 }
 
@@ -568,13 +612,19 @@ class MainActivity : Activity() {
                         if (response.isSuccessful) {
                             val profile = JSONObject(body)
                             countryCache[playerId] = extractCountry(profile)
+                            val firstName = profile.optString("firstName", "").trim()
+                            val lastName = profile.optString("lastName", "").trim()
+                            playerNameCache[playerId] = "$firstName $lastName".trim()
                         } else {
                             countryCache[playerId] = ""
+                            playerNameCache[playerId] = ""
                         }
                     } catch (e: Exception) {
                         countryCache[playerId] = ""
+                        playerNameCache[playerId] = ""
                     }
 
+                    profileLoaded[playerId] = true
                     finishCountryLookup(remaining, onComplete)
                 }
             })
@@ -629,7 +679,7 @@ class MainActivity : Activity() {
         content.addView(card)
     }
 
-    private fun addLiveCard(match: LiveMatch) {
+    private fun createLiveCard(match: LiveMatch): LiveCardViews {
         val card = createCard()
 
         val top = LinearLayout(this)
@@ -642,7 +692,6 @@ class MainActivity : Activity() {
             Color.rgb(45, 220, 135),
             true
         )
-
         top.addView(
             liveLabel,
             LinearLayout.LayoutParams(0, -2, 1f)
@@ -655,7 +704,6 @@ class MainActivity : Activity() {
         )
         time.gravity = Gravity.END
         top.addView(time)
-
         card.addView(top)
 
         val names = LinearLayout(this)
@@ -666,20 +714,10 @@ class MainActivity : Activity() {
         val players = LinearLayout(this)
         players.orientation = LinearLayout.VERTICAL
 
-        val name1 = makeText(
-            match.name1,
-            15f,
-            Color.WHITE,
-            true
-        )
+        val name1 = makeText(match.name1, 15f, Color.WHITE, true)
         players.addView(name1)
 
-        val name2 = makeText(
-            match.name2,
-            15f,
-            Color.WHITE,
-            true
-        )
+        val name2 = makeText(match.name2, 15f, Color.WHITE, true)
         name2.setPadding(0, dp(9), 0, 0)
         players.addView(name2)
 
@@ -696,7 +734,6 @@ class MainActivity : Activity() {
         )
         score.gravity = Gravity.CENTER
         names.addView(score)
-
         card.addView(names)
 
         val divider = TextView(this)
@@ -718,23 +755,23 @@ class MainActivity : Activity() {
         setsTitle.setPadding(0, dp(10), 0, dp(5))
         card.addView(setsTitle)
 
-        val setsText = if (match.sets.isEmpty()) {
+        val sets = makeText("", 14f, Color.WHITE, true)
+        card.addView(sets)
+
+        return LiveCardViews(card, time, score, sets)
+    }
+
+    private fun updateLiveCard(views: LiveCardViews, match: LiveMatch) {
+        views.time.text = match.time
+        views.score.text = "${match.score1} : ${match.score2}"
+
+        views.sets.text = if (match.sets.isEmpty()) {
             "Пока нет данных"
         } else {
             match.sets.mapIndexed { index, value ->
                 "${index + 1}:  $value"
             }.joinToString("     ")
         }
-
-        val sets = makeText(
-            setsText,
-            14f,
-            Color.WHITE,
-            true
-        )
-        card.addView(sets)
-
-        content.addView(card)
     }
 
     private fun createCard(): LinearLayout {
