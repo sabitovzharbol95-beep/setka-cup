@@ -33,6 +33,21 @@ class MainActivity : Activity() {
     private var liveLoading = false
     private var liveCountText: TextView? = null
     private var liveEmptyText: TextView? = null
+    private var returnToPage = "SCHEDULE"
+    private var detailRequestToken = 0
+
+    private data class HistoryMatch(
+        val matchId: String,
+        val player1Id: String,
+        val player2Id: String,
+        val name1: String,
+        val name2: String,
+        val score1: String,
+        val score2: String,
+        val date: String,
+        val sets: List<String>,
+        val winnerId: String
+    )
 
     private data class LiveCardViews(
         val card: LinearLayout,
@@ -675,6 +690,15 @@ class MainActivity : Activity() {
 
         addPlayerName(card, match.name1)
         addPlayerName(card, match.name2)
+        card.isClickable = true
+        card.setOnClickListener {
+            openMatchDetails(
+                match.player1Id, match.player2Id,
+                localizedPlayerName(match.player1Id, match.name1),
+                localizedPlayerName(match.player2Id, match.name2),
+                "${match.time}"
+            )
+        }
 
         content.addView(card)
     }
@@ -758,6 +782,16 @@ class MainActivity : Activity() {
         val sets = makeText("", 14f, Color.WHITE, true)
         card.addView(sets)
 
+        card.isClickable = true
+        card.setOnClickListener {
+            openMatchDetails(
+                match.player1Id, match.player2Id,
+                localizedPlayerName(match.player1Id, match.name1),
+                localizedPlayerName(match.player2Id, match.name2),
+                match.time
+            )
+        }
+
         return LiveCardViews(card, time, score, sets)
     }
 
@@ -772,6 +806,266 @@ class MainActivity : Activity() {
                 "${index + 1}:  $value"
             }.joinToString("     ")
         }
+    }
+
+    private fun localizedPlayerName(playerId: String, fallback: String): String {
+        return playerNameCache[playerId]?.takeIf { it.isNotBlank() } ?: fallback
+    }
+
+    // ---------------- ПОДРОБНОСТИ МАТЧА ----------------
+
+    private fun openMatchDetails(
+        player1Id: String,
+        player2Id: String,
+        name1: String,
+        name2: String,
+        matchTime: String
+    ) {
+        if (player1Id.isBlank() || player2Id.isBlank()) return
+        returnToPage = if (currentPage == "LIVE") "LIVE" else "SCHEDULE"
+        currentPage = "DETAILS"
+        handler.removeCallbacks(liveRefreshRunnable)
+        liveCall?.cancel()
+        liveLoading = false
+        detailRequestToken++
+        val token = detailRequestToken
+
+        content.removeAllViews()
+        val back = makeText("‹  НАЗАД К МАТЧАМ", 14f, Color.rgb(45, 220, 135), true)
+        back.setPadding(0, dp(8), 0, dp(18))
+        back.isClickable = true
+        back.setOnClickListener {
+            if (returnToPage == "LIVE") openLive() else openSchedule()
+        }
+        content.addView(back)
+
+        addText("ЛИЧНЫЕ ВСТРЕЧИ", 21f, Color.WHITE, true)
+        addText("$name1  —  $name2", 16f, Color.WHITE, true)
+        addText("Матч: $matchTime", 12f, Color.rgb(145, 165, 185))
+        addText("Загружаем статистику...", 14f)
+
+        val loadingIndex = content.childCount - 1
+        val request = Request.Builder()
+            .url("https://tabletennis.setkacup.com/api/Players/ru/compare?player1Id=$player1Id&player2Id=$player2Id")
+            .build()
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                runOnUiThread {
+                    if (currentPage == "DETAILS" && token == detailRequestToken) {
+                        if (loadingIndex < content.childCount) content.removeViewAt(loadingIndex)
+                        addText("Не удалось загрузить личные встречи: ${e.message}", 13f)
+                        loadBothPlayerHistories(player1Id, player2Id, name1, name2, token)
+                    }
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val ok = response.isSuccessful
+                val body = response.body?.string() ?: ""
+                try {
+                    val root = if (ok) JSONObject(body) else JSONObject()
+                    val array = root.optJSONArray("matches") ?: JSONArray()
+                    val h2h = mutableListOf<HistoryMatch>()
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        val parsed = parseHistoryMatch(item)
+                        if (parsed != null) h2h.add(parsed)
+                    }
+                    h2h.sortByDescending { it.date }
+                    runOnUiThread {
+                        if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
+                        if (loadingIndex < content.childCount) content.removeViewAt(loadingIndex)
+                        renderHeadToHead(h2h, player1Id, player2Id, name1, name2)
+                        loadBothPlayerHistories(player1Id, player2Id, name1, name2, token)
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        if (currentPage == "DETAILS" && token == detailRequestToken) {
+                            if (loadingIndex < content.childCount) content.removeViewAt(loadingIndex)
+                            addText("Ошибка обработки личных встреч: ${e.message}", 13f)
+                            loadBothPlayerHistories(player1Id, player2Id, name1, name2, token)
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    private fun renderHeadToHead(
+        matches: List<HistoryMatch>,
+        player1Id: String,
+        player2Id: String,
+        name1: String,
+        name2: String
+    ) {
+        val valid = matches.filter { it.player1Id.isNotBlank() && it.player2Id.isNotBlank() }
+            .take(20)
+        var wins1 = 0
+        var wins2 = 0
+        for (m in valid) {
+            val winner = m.winnerId.ifBlank {
+                when {
+                    (m.score1.toIntOrNull() ?: 0) > (m.score2.toIntOrNull() ?: 0) -> m.player1Id
+                    (m.score2.toIntOrNull() ?: 0) > (m.score1.toIntOrNull() ?: 0) -> m.player2Id
+                    else -> ""
+                }
+            }
+            if (winner == player1Id) wins1++ else if (winner == player2Id) wins2++
+        }
+        addText("Всего найдено: ${valid.size}  •  Победы: $wins1 — $wins2", 14f, Color.rgb(45, 220, 135), true)
+        if (valid.isEmpty()) {
+            addEmptyMessage("Личных встреч не найдено.")
+            return
+        }
+        for (m in valid) addHistoryCard(m)
+    }
+
+    private fun loadBothPlayerHistories(
+        player1Id: String,
+        player2Id: String,
+        name1: String,
+        name2: String,
+        token: Int
+    ) {
+        addText("ИСТОРИЯ ИГР ИГРОКОВ", 20f, Color.WHITE, true)
+        addText("Загружаем последние матчи каждого игрока...", 13f)
+        val firstLoading = content.childCount - 1
+        loadPlayerHistory(player1Id) { first ->
+            if (currentPage != "DETAILS" || token != detailRequestToken) return@loadPlayerHistory
+            runOnUiThread {
+                if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
+                if (firstLoading < content.childCount) content.removeViewAt(firstLoading)
+                addText("${name1} — последние 20 матчей", 16f, Color.WHITE, true)
+                if (first.isEmpty()) addEmptyMessage("История матчей не найдена.")
+                else first.take(20).forEach { addHistoryCard(it) }
+            }
+            loadPlayerHistory(player2Id) { second ->
+                if (currentPage != "DETAILS" || token != detailRequestToken) return@loadPlayerHistory
+                runOnUiThread {
+                    if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
+                    addText("${name2} — последние 20 матчей", 16f, Color.WHITE, true)
+                    if (second.isEmpty()) addEmptyMessage("История матчей не найдена.")
+                    else second.take(20).forEach { addHistoryCard(it) }
+                }
+            }
+        }
+    }
+
+    private fun loadPlayerHistory(playerId: String, onComplete: (List<HistoryMatch>) -> Unit) {
+        val request = Request.Builder()
+            .url("https://tabletennis.setkacup.com/api/Players/ru/$playerId")
+            .build()
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) { onComplete(emptyList()) }
+            override fun onResponse(call: Call, response: Response) {
+                val body = response.body?.string() ?: ""
+                if (!response.isSuccessful) { onComplete(emptyList()); return }
+                try {
+                    val profile = JSONObject(body)
+                    val stats = profile.optJSONArray("tournamentStats") ?: JSONArray()
+                    val tournamentIds = LinkedHashSet<String>()
+                    for (i in 0 until stats.length()) {
+                        val stat = stats.optJSONObject(i) ?: continue
+                        var tid = stat.optString("tournamentId", "")
+                        if (tid.isBlank()) tid = stat.optJSONObject("tournament")?.optString("id", "") ?: ""
+                        if (tid.isBlank()) tid = stat.optString("id", "")
+                        if (tid.isNotBlank() && tid != "0") tournamentIds.add(tid)
+                    }
+                    val ids = tournamentIds.toList().take(40)
+                    if (ids.isEmpty()) { onComplete(emptyList()); return }
+                    loadHistoryFromTournaments(playerId, ids, 0, mutableMapOf(), onComplete)
+                } catch (_: Exception) { onComplete(emptyList()) }
+            }
+        })
+    }
+
+    private fun loadHistoryFromTournaments(
+        playerId: String,
+        tournamentIds: List<String>,
+        index: Int,
+        collected: MutableMap<String, HistoryMatch>,
+        onComplete: (List<HistoryMatch>) -> Unit
+    ) {
+        val sorted = collected.values.sortedByDescending { it.date }
+        if (sorted.size >= 20 || index >= tournamentIds.size) {
+            onComplete(sorted.take(20))
+            return
+        }
+        val tid = tournamentIds[index]
+        val url = "https://tabletennis.setkacup.com/api/Matches/ru?playerId=$playerId&tournamentId=$tid"
+        val request = Request.Builder().url(url).build()
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                loadHistoryFromTournaments(playerId, tournamentIds, index + 1, collected, onComplete)
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val body = response.body?.string() ?: ""
+                try {
+                    if (response.isSuccessful) {
+                        val array = JSONArray(body)
+                        for (i in 0 until array.length()) {
+                            val item = array.optJSONObject(i) ?: continue
+                            if (item.optInt("statusId", 0) != 3) continue
+                            val parsed = parseHistoryMatch(item) ?: continue
+                            if (parsed.player1Id == playerId || parsed.player2Id == playerId) {
+                                collected[parsed.matchId] = parsed
+                            }
+                        }
+                    }
+                } catch (_: Exception) { }
+                loadHistoryFromTournaments(playerId, tournamentIds, index + 1, collected, onComplete)
+            }
+        })
+    }
+
+    private fun parseHistoryMatch(item: JSONObject): HistoryMatch? {
+        val p1 = item.optJSONObject("player1") ?: return null
+        val p2 = item.optJSONObject("player2") ?: return null
+        val id1 = p1.optString("id", "")
+        val id2 = p2.optString("id", "")
+        if (id1.isBlank() || id2.isBlank()) return null
+        val sets = mutableListOf<String>()
+        val setArray = item.optJSONArray("setScores") ?: JSONArray()
+        for (i in 0 until setArray.length()) {
+            val set = setArray.optJSONObject(i) ?: continue
+            sets.add("${set.optString("p1Score", "0")}:${set.optString("p2Score", "0")}")
+        }
+        val winner = item.optJSONObject("winner")?.optString("id", "") ?: ""
+        val id = item.optString("id", "")
+        if (id.isBlank()) return null
+        return HistoryMatch(
+            id, id1, id2,
+            localizedPlayerName(id1, "${p1.optString("firstName")} ${p1.optString("lastName")}".trim()),
+            localizedPlayerName(id2, "${p2.optString("firstName")} ${p2.optString("lastName")}".trim()),
+            item.optString("player1Score", "0"),
+            item.optString("player2Score", "0"),
+            item.optString("startDate", ""), sets, winner
+        )
+    }
+
+    private fun addHistoryCard(match: HistoryMatch) {
+        val card = createCard()
+        val date = makeText(formatDate(match.date), 11f, Color.rgb(145, 165, 185), true)
+        card.addView(date)
+        val score = makeText("${match.name1}   ${match.score1} : ${match.score2}   ${match.name2}", 14f, Color.WHITE, true)
+        card.addView(score)
+        if (match.sets.isNotEmpty()) {
+            val sets = makeText("Партии: ${match.sets.joinToString("   ")}", 12f, Color.rgb(175, 195, 215))
+            card.addView(sets)
+        }
+        content.addView(card)
+    }
+
+    private fun formatDate(value: String): String {
+        if (value.isBlank()) return "Дата неизвестна"
+        return try {
+            val input = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+            input.timeZone = TimeZone.getTimeZone("UTC")
+            val date = input.parse(value) ?: return value
+            val output = SimpleDateFormat("dd.MM.yyyy  HH:mm", Locale.getDefault())
+            output.timeZone = TimeZone.getDefault()
+            output.format(date)
+        } catch (_: Exception) { value }
     }
 
     private fun createCard(): LinearLayout {
