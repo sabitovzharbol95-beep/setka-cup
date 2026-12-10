@@ -35,6 +35,22 @@ class MainActivity : Activity() {
     private var liveEmptyText: TextView? = null
     private var returnToPage = "SCHEDULE"
     private var detailRequestToken = 0
+    private var detailPlayer1Id = ""
+    private var detailPlayer2Id = ""
+    private var detailName1 = ""
+    private var detailName2 = ""
+    private var detailH2h = emptyList<HistoryMatch>()
+    private var detailHistory1 = emptyList<HistoryMatch>()
+    private var detailHistory2 = emptyList<HistoryMatch>()
+    private var detailSelectedTab = "H2H"
+    private var detailWins1 = 0
+    private var detailWins2 = 0
+    private var detailWinView1: TextView? = null
+    private var detailWinView2: TextView? = null
+    private var detailHistory1Loaded = false
+    private var detailHistory2Loaded = false
+    private var detailTabs: LinearLayout? = null
+    private var detailHeader: LinearLayout? = null
 
     private data class HistoryMatch(
         val matchId: String,
@@ -96,18 +112,18 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(Color.rgb(9, 18, 32))
+        root.setBackgroundColor(Color.rgb(245, 246, 249))
 
         val header = LinearLayout(this)
         header.orientation = LinearLayout.VERTICAL
         header.gravity = Gravity.CENTER
         header.setPadding(dp(16), dp(20), dp(16), dp(18))
-        header.setBackgroundColor(Color.rgb(15, 31, 53))
+        header.setBackgroundColor(Color.WHITE)
 
         val title = makeText(
             "SETKA CUP",
             26f,
-            Color.WHITE,
+            Color.rgb(35, 38, 45),
             true
         )
         title.gravity = Gravity.CENTER
@@ -116,7 +132,7 @@ class MainActivity : Activity() {
         val subtitle = makeText(
             "НАСТОЛЬНЫЙ ТЕННИС",
             11f,
-            Color.rgb(135, 165, 195),
+            Color.rgb(125, 130, 140),
             true
         )
         subtitle.gravity = Gravity.CENTER
@@ -127,7 +143,7 @@ class MainActivity : Activity() {
         val tabs = LinearLayout(this)
         tabs.orientation = LinearLayout.HORIZONTAL
         tabs.setPadding(dp(12), dp(10), dp(12), dp(10))
-        tabs.setBackgroundColor(Color.rgb(12, 25, 43))
+        tabs.setBackgroundColor(Color.WHITE)
 
         scheduleTab = makeTab("БЛИЖАЙШИЕ МАТЧИ")
         liveTab = makeTab("LIVE МАТЧИ")
@@ -180,11 +196,11 @@ class MainActivity : Activity() {
     }
 
     private fun makeTab(value: String): TextView {
-        val tab = makeText(value, 12f, Color.WHITE, true)
+        val tab = makeText(value, 12f, Color.rgb(35, 38, 45), true)
         tab.gravity = Gravity.CENTER
         tab.setPadding(dp(5), 0, dp(5), 0)
         tab.background = roundedBackground(
-            Color.rgb(28, 43, 63),
+            Color.rgb(238, 240, 245),
             12
         )
         return tab
@@ -199,10 +215,10 @@ class MainActivity : Activity() {
             scheduleTab.setTextColor(Color.rgb(5, 30, 25))
 
             liveTab.background = roundedBackground(
-                Color.rgb(28, 43, 63),
+                Color.rgb(238, 240, 245),
                 12
             )
-            liveTab.setTextColor(Color.WHITE)
+            liveTab.setTextColor(Color.rgb(35, 38, 45))
         } else {
             liveTab.background = roundedBackground(
                 Color.rgb(35, 190, 120),
@@ -211,10 +227,10 @@ class MainActivity : Activity() {
             liveTab.setTextColor(Color.rgb(5, 30, 25))
 
             scheduleTab.background = roundedBackground(
-                Color.rgb(28, 43, 63),
+                Color.rgb(238, 240, 245),
                 12
             )
-            scheduleTab.setTextColor(Color.WHITE)
+            scheduleTab.setTextColor(Color.rgb(35, 38, 45))
         }
     }
 
@@ -235,17 +251,17 @@ class MainActivity : Activity() {
         liveCards.clear()
         content.removeAllViews()
 
-        addText("LIVE МАТЧИ", 21f, Color.WHITE, true)
+        addText("LIVE МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
         addText(
             "Текущие матчи • обновление каждые 3 секунды",
             13f,
-            Color.rgb(145, 165, 185)
+            Color.rgb(125, 130, 140)
         )
 
         liveCountText = makeText(
             "Загрузка LIVE...",
             13f,
-            Color.rgb(145, 165, 185)
+            Color.rgb(125, 130, 140)
         )
         liveCountText?.setPadding(0, dp(8), 0, dp(8))
         content.addView(liveCountText)
@@ -253,12 +269,12 @@ class MainActivity : Activity() {
         liveEmptyText = makeText(
             "Сейчас нет подходящих LIVE-матчей.",
             15f,
-            Color.rgb(190, 205, 220)
+            Color.rgb(95, 100, 110)
         )
         liveEmptyText?.gravity = Gravity.CENTER
         liveEmptyText?.setPadding(dp(18), dp(25), dp(18), dp(25))
         liveEmptyText?.background = roundedBackground(
-            Color.rgb(20, 36, 57),
+            Color.WHITE,
             16
         )
         liveEmptyText?.visibility = ViewGroup.GONE
@@ -295,7 +311,7 @@ class MainActivity : Activity() {
 
     private fun loadSchedule() {
         content.removeAllViews()
-        addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.WHITE, true)
+        addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
         addText("Загрузка расписания...", 15f)
 
         val request = Request.Builder()
@@ -395,7 +411,7 @@ class MainActivity : Activity() {
         countries: Map<String, String>
     ) {
         content.removeAllViews()
-        addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.WHITE, true)
+        addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
 
         var shown = 0
 
@@ -415,7 +431,7 @@ class MainActivity : Activity() {
         if (shown == 0) {
             addEmptyMessage("Подходящих матчей пока нет.")
         } else {
-            addText("Найдено матчей: $shown", 13f, Color.rgb(145, 165, 185))
+            addText("Найдено матчей: $shown", 13f, Color.rgb(125, 130, 140))
         }
     }
 
@@ -683,7 +699,7 @@ class MainActivity : Activity() {
         val time = makeText(
             "НАЧАЛО • ${match.time}",
             12f,
-            Color.rgb(145, 165, 185),
+            Color.rgb(125, 130, 140),
             true
         )
         card.addView(time)
@@ -724,7 +740,7 @@ class MainActivity : Activity() {
         val time = makeText(
             match.time,
             12f,
-            Color.rgb(145, 165, 185)
+            Color.rgb(125, 130, 140)
         )
         time.gravity = Gravity.END
         top.addView(time)
@@ -738,10 +754,10 @@ class MainActivity : Activity() {
         val players = LinearLayout(this)
         players.orientation = LinearLayout.VERTICAL
 
-        val name1 = makeText(match.name1, 15f, Color.WHITE, true)
+        val name1 = makeText(match.name1, 15f, Color.rgb(35, 38, 45), true)
         players.addView(name1)
 
-        val name2 = makeText(match.name2, 15f, Color.WHITE, true)
+        val name2 = makeText(match.name2, 15f, Color.rgb(35, 38, 45), true)
         name2.setPadding(0, dp(9), 0, 0)
         players.addView(name2)
 
@@ -761,7 +777,7 @@ class MainActivity : Activity() {
         card.addView(names)
 
         val divider = TextView(this)
-        divider.setBackgroundColor(Color.rgb(42, 60, 80))
+        divider.setBackgroundColor(Color.rgb(225, 228, 234))
         card.addView(
             divider,
             LinearLayout.LayoutParams(
@@ -773,13 +789,13 @@ class MainActivity : Activity() {
         val setsTitle = makeText(
             "СЧЁТ ПО ПАРТИЯМ",
             10f,
-            Color.rgb(145, 165, 185),
+            Color.rgb(125, 130, 140),
             true
         )
         setsTitle.setPadding(0, dp(10), 0, dp(5))
         card.addView(setsTitle)
 
-        val sets = makeText("", 14f, Color.WHITE, true)
+        val sets = makeText("", 14f, Color.rgb(35, 38, 45), true)
         card.addView(sets)
 
         card.isClickable = true
@@ -788,7 +804,10 @@ class MainActivity : Activity() {
                 match.player1Id, match.player2Id,
                 localizedPlayerName(match.player1Id, match.name1),
                 localizedPlayerName(match.player2Id, match.name2),
-                match.time
+                match.time,
+                match.score1,
+                match.score2,
+                "LIVE • счёт по партиям"
             )
         }
 
@@ -819,7 +838,10 @@ class MainActivity : Activity() {
         player2Id: String,
         name1: String,
         name2: String,
-        matchTime: String
+        matchTime: String,
+        score1: String = "",
+        score2: String = "",
+        setInfo: String = ""
     ) {
         if (player1Id.isBlank() || player2Id.isBlank()) return
         returnToPage = if (currentPage == "LIVE") "LIVE" else "SCHEDULE"
@@ -830,21 +852,107 @@ class MainActivity : Activity() {
         detailRequestToken++
         val token = detailRequestToken
 
+        detailPlayer1Id = player1Id
+        detailPlayer2Id = player2Id
+        detailName1 = name1
+        detailName2 = name2
+        detailH2h = emptyList()
+        detailHistory1 = emptyList()
+        detailHistory2 = emptyList()
+        detailSelectedTab = "H2H"
+        detailWins1 = 0
+        detailWins2 = 0
+        detailHistory1Loaded = false
+        detailHistory2Loaded = false
+        detailWinView1 = null
+        detailWinView2 = null
+
         content.removeAllViews()
-        val back = makeText("‹  НАЗАД К МАТЧАМ", 14f, Color.rgb(45, 220, 135), true)
-        back.setPadding(0, dp(8), 0, dp(18))
+        val back = makeText("‹  НАЗАД К МАТЧАМ", 14f, Color.rgb(40, 145, 105), true)
+        back.setPadding(dp(4), dp(8), 0, dp(14))
         back.isClickable = true
         back.setOnClickListener {
             if (returnToPage == "LIVE") openLive() else openSchedule()
         }
         content.addView(back)
 
-        addText("ЛИЧНЫЕ ВСТРЕЧИ", 21f, Color.WHITE, true)
-        addText("$name1  —  $name2", 16f, Color.WHITE, true)
-        addText("Матч: $matchTime", 12f, Color.rgb(145, 165, 185))
-        addText("Загружаем статистику...", 14f)
+        val header = LinearLayout(this)
+        header.orientation = LinearLayout.VERTICAL
+        header.gravity = Gravity.CENTER
+        header.setPadding(dp(14), dp(18), dp(14), dp(18))
+        header.background = roundedBackground(Color.rgb(25, 27, 32), 18)
 
-        val loadingIndex = content.childCount - 1
+        val playerRow = LinearLayout(this)
+        playerRow.orientation = LinearLayout.HORIZONTAL
+        playerRow.gravity = Gravity.CENTER_VERTICAL
+
+        val left = LinearLayout(this)
+        left.orientation = LinearLayout.VERTICAL
+        left.gravity = Gravity.CENTER
+        val win1 = makeText("—", 25f, Color.rgb(40, 170, 90), true)
+        win1.gravity = Gravity.CENTER
+        win1.tag = "detail_wins_1"
+        detailWinView1 = win1
+        left.addView(win1)
+        val initials1 = makeText(initials(name1), 18f, Color.WHITE, true)
+        initials1.gravity = Gravity.CENTER
+        initials1.background = roundedBackground(Color.rgb(135, 140, 150), 40)
+        initials1.setPadding(dp(12), dp(12), dp(12), dp(12))
+        left.addView(initials1)
+        val playerName1 = makeText(name1, 13f, Color.WHITE, true)
+        playerName1.gravity = Gravity.CENTER
+        playerName1.setPadding(0, dp(7), 0, 0)
+        left.addView(playerName1)
+        playerRow.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val center = LinearLayout(this)
+        center.orientation = LinearLayout.VERTICAL
+        center.gravity = Gravity.CENTER
+        val scoreText = if (score1.isNotBlank() && score2.isNotBlank()) "$score1 - $score2" else "VS"
+        val scoreView = makeText(scoreText, 27f, Color.rgb(225, 65, 75), true)
+        scoreView.gravity = Gravity.CENTER
+        center.addView(scoreView)
+        val matchCaption = makeText(if (setInfo.isNotBlank()) setInfo else matchTime, 12f, Color.rgb(225, 90, 95), true)
+        matchCaption.gravity = Gravity.CENTER
+        center.addView(matchCaption)
+        playerRow.addView(center, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val right = LinearLayout(this)
+        right.orientation = LinearLayout.VERTICAL
+        right.gravity = Gravity.CENTER
+        val win2 = makeText("—", 25f, Color.rgb(55, 95, 220), true)
+        win2.gravity = Gravity.CENTER
+        win2.tag = "detail_wins_2"
+        detailWinView2 = win2
+        right.addView(win2)
+        val initials2 = makeText(initials(name2), 18f, Color.WHITE, true)
+        initials2.gravity = Gravity.CENTER
+        initials2.background = roundedBackground(Color.rgb(135, 140, 150), 40)
+        initials2.setPadding(dp(12), dp(12), dp(12), dp(12))
+        right.addView(initials2)
+        val playerName2 = makeText(name2, 13f, Color.WHITE, true)
+        playerName2.gravity = Gravity.CENTER
+        playerName2.setPadding(0, dp(7), 0, 0)
+        right.addView(playerName2)
+        playerRow.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(playerRow)
+        content.addView(header)
+
+        val sectionTitle = makeText("Прошедшие матчи", 21f, Color.rgb(35, 38, 45), true)
+        sectionTitle.gravity = Gravity.CENTER
+        sectionTitle.setPadding(0, dp(20), 0, dp(12))
+        content.addView(sectionTitle)
+
+        detailTabs = LinearLayout(this)
+        detailTabs!!.orientation = LinearLayout.HORIZONTAL
+        detailTabs!!.gravity = Gravity.CENTER
+        detailTabs!!.background = roundedBackground(Color.rgb(238, 240, 245), 30)
+        detailTabs!!.setPadding(dp(3), dp(3), dp(3), dp(3))
+        content.addView(detailTabs)
+
+        addText("Загружаем историю матчей...", 13f, Color.rgb(125, 130, 140))
+        renderDetailTabs()
+
         val request = Request.Builder()
             .url("https://tabletennis.setkacup.com/api/Players/ru/compare?player1Id=$player1Id&player2Id=$player2Id")
             .build()
@@ -852,57 +960,68 @@ class MainActivity : Activity() {
             override fun onFailure(call: Call, e: IOException) {
                 runOnUiThread {
                     if (currentPage == "DETAILS" && token == detailRequestToken) {
-                        if (loadingIndex < content.childCount) content.removeViewAt(loadingIndex)
-                        addText("Не удалось загрузить личные встречи: ${e.message}", 13f)
-                        loadBothPlayerHistories(player1Id, player2Id, name1, name2, token)
+                        detailH2h = emptyList()
+                        renderDetailContent()
+                        loadDetailPlayerHistories(player1Id, player2Id, token)
                     }
                 }
             }
 
             override fun onResponse(call: Call, response: Response) {
-                val ok = response.isSuccessful
                 val body = response.body?.string() ?: ""
+                val parsed = mutableListOf<HistoryMatch>()
                 try {
-                    val root = if (ok) JSONObject(body) else JSONObject()
-                    val array = root.optJSONArray("matches") ?: JSONArray()
-                    val h2h = mutableListOf<HistoryMatch>()
-                    for (i in 0 until array.length()) {
-                        val item = array.optJSONObject(i) ?: continue
-                        val parsed = parseHistoryMatch(item)
-                        if (parsed != null) h2h.add(parsed)
-                    }
-                    h2h.sortByDescending { it.date }
-                    runOnUiThread {
-                        if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
-                        if (loadingIndex < content.childCount) content.removeViewAt(loadingIndex)
-                        renderHeadToHead(h2h, player1Id, player2Id, name1, name2)
-                        loadBothPlayerHistories(player1Id, player2Id, name1, name2, token)
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread {
-                        if (currentPage == "DETAILS" && token == detailRequestToken) {
-                            if (loadingIndex < content.childCount) content.removeViewAt(loadingIndex)
-                            addText("Ошибка обработки личных встреч: ${e.message}", 13f)
-                            loadBothPlayerHistories(player1Id, player2Id, name1, name2, token)
+                    if (response.isSuccessful) {
+                        val root = JSONObject(body)
+                        val array = root.optJSONArray("matches") ?: JSONArray()
+                        for (i in 0 until array.length()) {
+                            val item = array.optJSONObject(i) ?: continue
+                            parseHistoryMatch(item)?.let { parsed.add(it) }
                         }
                     }
+                } catch (_: Exception) { }
+                runOnUiThread {
+                    if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
+                    detailH2h = parsed.sortedByDescending { it.date }.take(10)
+                    calculateDetailWins()
+                    renderDetailContent()
+                    loadDetailPlayerHistories(player1Id, player2Id, token)
                 }
             }
         })
     }
 
-    private fun renderHeadToHead(
-        matches: List<HistoryMatch>,
-        player1Id: String,
-        player2Id: String,
-        name1: String,
-        name2: String
-    ) {
-        val valid = matches.filter { it.player1Id.isNotBlank() && it.player2Id.isNotBlank() }
-            .take(20)
-        var wins1 = 0
-        var wins2 = 0
-        for (m in valid) {
+    private fun loadDetailPlayerHistories(player1Id: String, player2Id: String, token: Int) {
+        loadPlayerHistory(player1Id) { first ->
+            if (currentPage != "DETAILS" || token != detailRequestToken) return@loadPlayerHistory
+            runOnUiThread {
+                if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
+                detailHistory1 = first.take(20)
+                detailHistory1Loaded = true
+                renderDetailContent()
+            }
+        }
+        loadPlayerHistory(player2Id) { second ->
+            if (currentPage != "DETAILS" || token != detailRequestToken) return@loadPlayerHistory
+            runOnUiThread {
+                if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
+                detailHistory2 = second.take(20)
+                detailHistory2Loaded = true
+                renderDetailContent()
+            }
+        }
+    }
+
+    private fun initials(name: String): String {
+        val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        return parts.take(2).mapNotNull { it.firstOrNull()?.toString() }.joinToString("")
+            .ifBlank { "?" }.uppercase(Locale.getDefault())
+    }
+
+    private fun calculateDetailWins() {
+        var first = 0
+        var second = 0
+        for (m in detailH2h) {
             val winner = m.winnerId.ifBlank {
                 when {
                     (m.score1.toIntOrNull() ?: 0) > (m.score2.toIntOrNull() ?: 0) -> m.player1Id
@@ -910,44 +1029,75 @@ class MainActivity : Activity() {
                     else -> ""
                 }
             }
-            if (winner == player1Id) wins1++ else if (winner == player2Id) wins2++
+            if (winner == detailPlayer1Id) first++
+            else if (winner == detailPlayer2Id) second++
         }
-        addText("Всего найдено: ${valid.size}  •  Победы: $wins1 — $wins2", 14f, Color.rgb(45, 220, 135), true)
-        if (valid.isEmpty()) {
-            addEmptyMessage("Личных встреч не найдено.")
-            return
-        }
-        for (m in valid) addHistoryCard(m)
+        detailWins1 = first
+        detailWins2 = second
+        detailWinView1?.text = first.toString()
+        detailWinView2?.text = second.toString()
     }
 
-    private fun loadBothPlayerHistories(
-        player1Id: String,
-        player2Id: String,
-        name1: String,
-        name2: String,
-        token: Int
-    ) {
-        addText("ИСТОРИЯ ИГР ИГРОКОВ", 20f, Color.WHITE, true)
-        addText("Загружаем последние матчи каждого игрока...", 13f)
-        val firstLoading = content.childCount - 1
-        loadPlayerHistory(player1Id) { first ->
-            if (currentPage != "DETAILS" || token != detailRequestToken) return@loadPlayerHistory
-            runOnUiThread {
-                if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
-                if (firstLoading < content.childCount) content.removeViewAt(firstLoading)
-                addText("${name1} — последние 20 матчей", 16f, Color.WHITE, true)
-                if (first.isEmpty()) addEmptyMessage("История матчей не найдена.")
-                else first.take(20).forEach { addHistoryCard(it) }
+    private fun renderDetailTabs() {
+        val tabs = detailTabs ?: return
+        tabs.removeAllViews()
+        val definitions = listOf(
+            Triple("PLAYER1", initials(detailName1), 1f),
+            Triple("H2H", "H2H", 1f),
+            Triple("PLAYER2", initials(detailName2), 1f)
+        )
+        for ((key, label, weight) in definitions) {
+            val selected = detailSelectedTab == key
+            val tab = TextView(this)
+            tab.text = label
+            tab.textSize = if (key == "H2H") 14f else 16f
+            tab.gravity = Gravity.CENTER
+            tab.setTypeface(null, Typeface.BOLD)
+            tab.setTextColor(if (selected) Color.WHITE else Color.rgb(65, 70, 80))
+            tab.background = roundedBackground(
+                if (selected) Color.rgb(35, 35, 40) else Color.TRANSPARENT,
+                28
+            )
+            tabs.addView(tab, LinearLayout.LayoutParams(0, dp(48), weight))
+            tab.setOnClickListener {
+                detailSelectedTab = key
+                renderDetailTabs()
+                renderDetailContent()
             }
-            loadPlayerHistory(player2Id) { second ->
-                if (currentPage != "DETAILS" || token != detailRequestToken) return@loadPlayerHistory
-                runOnUiThread {
-                    if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
-                    addText("${name2} — последние 20 матчей", 16f, Color.WHITE, true)
-                    if (second.isEmpty()) addEmptyMessage("История матчей не найдена.")
-                    else second.take(20).forEach { addHistoryCard(it) }
-                }
-            }
+        }
+    }
+
+    private fun renderDetailContent() {
+        // Keep the match header and segmented tabs; replace only the dynamic history area.
+        val tabs = detailTabs ?: return
+        val tabIndex = content.indexOfChild(tabs)
+        if (tabIndex < 0) return
+        while (content.childCount > tabIndex + 1) content.removeViewAt(tabIndex + 1)
+
+        val title = when (detailSelectedTab) {
+            "PLAYER1" -> "${detailName1} — последние 20 матчей"
+            "PLAYER2" -> "${detailName2} — последние 20 матчей"
+            else -> "Матчи между собой • последние 10"
+        }
+        val heading = makeText(title, 17f, Color.rgb(35, 38, 45), true)
+        heading.gravity = Gravity.CENTER
+        heading.setPadding(0, dp(18), 0, dp(12))
+        content.addView(heading)
+
+        val matches = when (detailSelectedTab) {
+            "PLAYER1" -> detailHistory1
+            "PLAYER2" -> detailHistory2
+            else -> detailH2h
+        }
+        val isLoaded = when (detailSelectedTab) {
+            "PLAYER1" -> detailHistory1Loaded
+            "PLAYER2" -> detailHistory2Loaded
+            else -> true
+        }
+        if (matches.isEmpty()) {
+            addEmptyMessage(if (isLoaded) "Матчи не найдены." else "Загружаем матчи...")
+        } else {
+            matches.forEach { addHistoryCard(it) }
         }
     }
 
@@ -1045,12 +1195,12 @@ class MainActivity : Activity() {
 
     private fun addHistoryCard(match: HistoryMatch) {
         val card = createCard()
-        val date = makeText(formatDate(match.date), 11f, Color.rgb(145, 165, 185), true)
+        val date = makeText(formatDate(match.date), 11f, Color.rgb(125, 130, 140), true)
         card.addView(date)
-        val score = makeText("${match.name1}   ${match.score1} : ${match.score2}   ${match.name2}", 14f, Color.WHITE, true)
+        val score = makeText("${match.name1}   ${match.score1} : ${match.score2}   ${match.name2}", 14f, Color.rgb(35, 38, 45), true)
         card.addView(score)
         if (match.sets.isNotEmpty()) {
-            val sets = makeText("Партии: ${match.sets.joinToString("   ")}", 12f, Color.rgb(175, 195, 215))
+            val sets = makeText("Партии: ${match.sets.joinToString("   ")}", 12f, Color.rgb(110, 115, 125))
             card.addView(sets)
         }
         content.addView(card)
@@ -1073,7 +1223,7 @@ class MainActivity : Activity() {
         card.orientation = LinearLayout.VERTICAL
         card.setPadding(dp(16), dp(14), dp(16), dp(14))
         card.background = roundedBackground(
-            Color.rgb(20, 36, 57),
+            Color.WHITE,
             16
         )
         card.elevation = dp(3).toFloat()
@@ -1092,7 +1242,7 @@ class MainActivity : Activity() {
         val player = makeText(
             name,
             17f,
-            Color.WHITE,
+            Color.rgb(35, 38, 45),
             true
         )
         player.setPadding(0, dp(12), 0, dp(3))
@@ -1105,14 +1255,14 @@ class MainActivity : Activity() {
         box.gravity = Gravity.CENTER
         box.setPadding(dp(18), dp(25), dp(18), dp(25))
         box.background = roundedBackground(
-            Color.rgb(20, 36, 57),
+            Color.WHITE,
             16
         )
 
         val text = makeText(
             message,
             15f,
-            Color.rgb(190, 205, 220)
+            Color.rgb(95, 100, 110)
         )
         text.gravity = Gravity.CENTER
         box.addView(text)
@@ -1130,7 +1280,7 @@ class MainActivity : Activity() {
     private fun addText(
         value: String,
         size: Float,
-        color: Int = Color.rgb(205, 218, 232),
+        color: Int = Color.rgb(45, 48, 55),
         bold: Boolean = false
     ) {
         val text = makeText(value, size, color, bold)
