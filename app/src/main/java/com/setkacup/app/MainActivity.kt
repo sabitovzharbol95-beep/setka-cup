@@ -686,9 +686,15 @@ class MainActivity : Activity() {
 
     private fun isExcludedCountry(country: String): Boolean {
         val value = country.lowercase(Locale.ROOT)
+            .replace('ё', 'е')
+            .trim()
 
-        return Regex("""(^|[^a-z])(cz|ro)([^a-z]|$)""")
+        // API может вернуть как двухбуквенный код, так и полное название страны.
+        val hasCode = Regex("""(^|[^a-z])(cz|ro)([^a-z]|$)""")
             .containsMatchIn(value)
+        val isRomania = value.contains("romania") || value.contains("румыни")
+        val isCzechia = value.contains("czech") || value.contains("чех")
+        return hasCode || isRomania || isCzechia
     }
 
     // ---------------- КАРТОЧКИ ----------------
@@ -1197,10 +1203,71 @@ class MainActivity : Activity() {
         val card = createCard()
         val date = makeText(formatDate(match.date), 11f, Color.rgb(125, 130, 140), true)
         card.addView(date)
-        val score = makeText("${match.name1}   ${match.score1} : ${match.score2}   ${match.name2}", 14f, Color.rgb(35, 38, 45), true)
-        card.addView(score)
+
+        val winnerId = when {
+            match.winnerId.isNotBlank() -> match.winnerId
+            match.score1.toIntOrNull() != null && match.score2.toIntOrNull() != null ->
+                if (match.score1.toInt() > match.score2.toInt()) match.player1Id
+                else if (match.score2.toInt() > match.score1.toInt()) match.player2Id
+                else ""
+            else -> ""
+        }
+
+        val playersRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(4))
+        }
+
+        fun winnerBadge(): TextView = TextView(this).apply {
+            text = "W"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = roundedBackground(Color.rgb(22, 163, 74), 5)
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+        }
+
+        val firstPlayer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        if (winnerId == match.player1Id) {
+            firstPlayer.addView(winnerBadge())
+        }
+        firstPlayer.addView(makeText(match.name1, 12f, Color.rgb(35, 38, 45), true).apply {
+            maxLines = 2
+            setPadding(dp(4), 0, 0, 0)
+        })
+
+        val secondPlayer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        }
+        secondPlayer.addView(makeText(match.name2, 12f, Color.rgb(35, 38, 45), true).apply {
+            maxLines = 2
+            gravity = Gravity.END
+            setPadding(0, 0, dp(4), 0)
+        })
+        if (winnerId == match.player2Id) {
+            secondPlayer.addView(winnerBadge())
+        }
+
+        val score = makeText("${match.score1} : ${match.score2}", 14f, Color.rgb(35, 38, 45), true).apply {
+            gravity = Gravity.CENTER
+        }
+        playersRow.addView(firstPlayer, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        playersRow.addView(score, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(7)
+            marginEnd = dp(7)
+        })
+        playersRow.addView(secondPlayer, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(playersRow)
+
         if (match.sets.isNotEmpty()) {
             val sets = makeText("Партии: ${match.sets.joinToString("   ")}", 12f, Color.rgb(110, 115, 125))
+            sets.setPadding(0, dp(5), 0, 0)
             card.addView(sets)
         }
         content.addView(card)
