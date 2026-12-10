@@ -1219,23 +1219,45 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(4))
         }
 
-        fun winnerBadge(): TextView = TextView(this).apply {
-            text = "W"
+        fun resultBadge(letter: String, color: Int): TextView = TextView(this).apply {
+            text = letter
             textSize = 11f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            background = roundedBackground(Color.rgb(22, 163, 74), 5)
+            background = roundedBackground(color, 5)
             setPadding(dp(6), dp(3), dp(6), dp(3))
         }
+
+        // In a player's own history, mark only that investigated player's result:
+        // W for a win and L for a loss. In H2H, mark the match winner with W.
+        val historyPlayerId = when (detailSelectedTab) {
+            "PLAYER1" -> detailPlayer1Id
+            "PLAYER2" -> detailPlayer2Id
+            else -> ""
+        }
+        val isOwnHistory = historyPlayerId.isNotBlank()
+        val firstBadge = if (isOwnHistory && historyPlayerId == match.player1Id) {
+            if (winnerId == historyPlayerId) resultBadge("W", Color.rgb(22, 163, 74))
+            else if (winnerId.isNotBlank()) resultBadge("L", Color.rgb(220, 38, 38))
+            else null
+        } else if (!isOwnHistory && winnerId == match.player1Id) {
+            resultBadge("W", Color.rgb(22, 163, 74))
+        } else null
+
+        val secondBadge = if (isOwnHistory && historyPlayerId == match.player2Id) {
+            if (winnerId == historyPlayerId) resultBadge("W", Color.rgb(22, 163, 74))
+            else if (winnerId.isNotBlank()) resultBadge("L", Color.rgb(220, 38, 38))
+            else null
+        } else if (!isOwnHistory && winnerId == match.player2Id) {
+            resultBadge("W", Color.rgb(22, 163, 74))
+        } else null
 
         val firstPlayer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        if (winnerId == match.player1Id) {
-            firstPlayer.addView(winnerBadge())
-        }
+        firstBadge?.let { firstPlayer.addView(it) }
         firstPlayer.addView(makeText(match.name1, 12f, Color.rgb(35, 38, 45), true).apply {
             maxLines = 2
             setPadding(dp(4), 0, 0, 0)
@@ -1250,9 +1272,7 @@ class MainActivity : Activity() {
             gravity = Gravity.END
             setPadding(0, 0, dp(4), 0)
         })
-        if (winnerId == match.player2Id) {
-            secondPlayer.addView(winnerBadge())
-        }
+        secondBadge?.let { secondPlayer.addView(it) }
 
         val score = makeText("${match.score1} : ${match.score2}", 14f, Color.rgb(35, 38, 45), true).apply {
             gravity = Gravity.CENTER
