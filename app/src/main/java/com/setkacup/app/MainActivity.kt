@@ -72,7 +72,7 @@ class MainActivity : Activity() {
         addText("Загрузка расписания...", 18f)
 
         val request = Request.Builder()
-            .url("https://tabletennis.setkacup.com/api/Matches/nearest/")
+            .url("https://tabletennis.setkacup.com/api/Matches/nearest/ru")
             .build()
 
         client.newCall(request).enqueue(object : Callback {
