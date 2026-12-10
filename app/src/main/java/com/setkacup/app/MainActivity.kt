@@ -171,12 +171,12 @@ class MainActivity : Activity() {
         timeText.setTextColor(Color.GRAY)
         card.addView(timeText)
 
-        val players = TextView(this)
-        players.text = "$name1\n\n$ name2".replace("$ ", "")
-        players.textSize = 17f
-        players.setTextColor(Color.rgb(25, 40, 65))
-        players.setPadding(0, 8, 0, 4)
-        card.addView(players)
+     val players = TextView(this)
+players.text = "$name1\n\n$name2"
+players.textSize = 17f
+players.setTextColor(Color.rgb(25, 40, 65))
+players.setPadding(0, 8, 0, 4)
+card.addView(players)
 
         content.addView(card)
 
