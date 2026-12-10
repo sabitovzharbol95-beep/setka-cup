@@ -1,16 +1,17 @@
+
 package com.setkacup.app
 
 import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.*
-import android.graphics.Typeface
 import okhttp3.*
 import org.json.JSONArray
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.*
 
 class MainActivity : Activity() {
 
@@ -28,42 +29,44 @@ class MainActivity : Activity() {
         header.text = "SETKA CUP"
         header.textSize = 25f
         header.setTextColor(Color.WHITE)
-        header.setTypeface(null, Typeface.BOLD)
         header.gravity = Gravity.CENTER
-        header.setBackgroundColor(Color.rgb(20, 40, 75))
         header.setPadding(16, 22, 16, 22)
+        header.setBackgroundColor(Color.rgb(20, 40, 75))
         root.addView(header)
 
         val tabs = LinearLayout(this)
         tabs.orientation = LinearLayout.HORIZONTAL
-        tabs.setPadding(5, 8, 5, 8)
 
-        listOf("Расписание", "Личные встречи", "Игрок").forEach { name ->
-            val button = Button(this)
-            button.text = name
-            button.textSize = 11f
-            tabs.addView(button, LinearLayout.LayoutParams(0, 55, 1f))
-            button.setOnClickListener {
-                when (name) {
-                    "Расписание" -> loadSchedule()
-                    "Личные встречи" -> showMessage("Введите двух игроков для поиска личных встреч.")
-                    "Игрок" -> showPlayerSearch()
-                }
-            }
-        }
+        val scheduleButton = Button(this)
+        scheduleButton.text = "РАСПИСАНИЕ"
 
+        val liveButton = Button(this)
+        liveButton.text = "LIVE"
+
+        tabs.addView(scheduleButton, LinearLayout.LayoutParams(0, 55, 1f))
+        tabs.addView(liveButton, LinearLayout.LayoutParams(0, 55, 1f))
         root.addView(tabs)
 
         val scroll = ScrollView(this)
         content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
-        content.setPadding(16, 12, 16, 20)
+        content.setPadding(12, 12, 12, 20)
         scroll.addView(content)
+
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
 
         setContentView(root)
+
+        scheduleButton.setOnClickListener {
+            loadSchedule()
+        }
+
+        liveButton.setOnClickListener {
+            showLive()
+        }
+
         loadSchedule()
     }
 
@@ -76,86 +79,120 @@ class MainActivity : Activity() {
             .build()
 
         client.newCall(request).enqueue(object : Callback {
+
             override fun onFailure(call: Call, e: IOException) {
                 runOnUiThread {
                     content.removeAllViews()
-                    addText("Ошибка загрузки: ${e.message}", 16f)
+                    addText("Ошибка соединения: ${e.message}", 16f)
                 }
             }
 
             override fun onResponse(call: Call, response: Response) {
                 val body = response.body?.string() ?: ""
+                val successful = response.isSuccessful
+
                 runOnUiThread {
                     content.removeAllViews()
+
+                    if (!successful) {
+                        addText("Ошибка сервера: ${response.code}", 16f)
+                        return@runOnUiThread
+                    }
+
                     try {
                         val matches = JSONArray(body)
-                        addText("Ближайшие матчи", 21f)
+                        var shown = 0
+
+                        addText("БЛИЖАЙШИЕ МАТЧИ", 21f)
+
                         for (i in 0 until matches.length()) {
                             val match = matches.getJSONObject(i)
-                            val p1 = match.optJSONObject("player1")
-                            val p2 = match.optJSONObject("player2")
-                            val name1 = p1?.optString("firstName", "") ?: ""
-                            val name2 = p2?.optString("firstName", "") ?: ""
-                            val score1 = match.optString("player1Score", "-")
-                            val score2 = match.optString("player2Score", "-")
-                            addText("$name1  $score1 : $score2  $name2", 16f)
+
+                            val male1 = match.optBoolean("player1Gender", false)
+                            val male2 = match.optBoolean("player2Gender", false)
+
+                            if (!male1 || !male2) continue
+
+                            val name1 =
+                                match.optString("player1FirstName") + " " +
+                                match.optString("player1LastName")
+
+                            val name2 =
+                                match.optString("player2FirstName") + " " +
+                                match.optString("player2LastName")
+
+                            val time = formatTime(
+                                match.optString("startDate")
+                            )
+
+                            addMatch(name1, name2, time)
+                            shown++
                         }
+
+                        if (shown == 0) {
+                            addText("Подходящих матчей пока нет.", 16f)
+                        }
+
                     } catch (e: Exception) {
-                        addText("Не удалось обработать ответ сервера.", 16f)
+                        addText("Ошибка обработки данных: ${e.message}", 15f)
                     }
                 }
             }
         })
     }
 
-    private fun showPlayerSearch() {
-        content.removeAllViews()
-        addText("Поиск игрока", 21f)
+    private fun formatTime(value: String): String {
+        return try {
+            val input = SimpleDateFormat(
+                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+                Locale.US
+            )
+            input.timeZone = TimeZone.getTimeZone("UTC")
 
-        val input = EditText(this)
-        input.hint = "Введите ID игрока"
-        input.inputType = 2
-        content.addView(input)
+            val date = input.parse(value) ?: return value
 
-        val button = Button(this)
-        button.text = "Найти"
-        content.addView(button)
-
-        button.setOnClickListener {
-            val id = input.text.toString().trim()
-            if (id.isNotEmpty()) loadPlayer(id)
+            val output = SimpleDateFormat("HH:mm", Locale.getDefault())
+            output.timeZone = TimeZone.getDefault()
+            output.format(date)
+        } catch (e: Exception) {
+            value
         }
     }
 
-    private fun loadPlayer(id: String) {
-        content.removeAllViews()
-        addText("Загрузка игрока...", 17f)
+    private fun addMatch(name1: String, name2: String, time: String) {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.setPadding(14, 12, 14, 12)
+        card.setBackgroundColor(Color.WHITE)
 
-        val request = Request.Builder()
-            .url("https://tabletennis.setkacup.com/api/Players/ru/$id")
-            .build()
+        val timeText = TextView(this)
+        timeText.text = "Начало: $time"
+        timeText.textSize = 13f
+        timeText.setTextColor(Color.GRAY)
+        card.addView(timeText)
 
-        client.newCall(request).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                runOnUiThread {
-                    content.removeAllViews()
-                    addText("Ошибка: ${e.message}", 16f)
-                }
-            }
+        val players = TextView(this)
+        players.text = "$name1\n\n$ name2".replace("$ ", "")
+        players.textSize = 17f
+        players.setTextColor(Color.rgb(25, 40, 65))
+        players.setPadding(0, 8, 0, 4)
+        card.addView(players)
 
-            override fun onResponse(call: Call, response: Response) {
-                val body = response.body?.string() ?: ""
-                runOnUiThread {
-                    content.removeAllViews()
-                    addText(body, 14f)
-                }
-            }
-        })
+        content.addView(card)
+
+        val divider = TextView(this)
+        divider.text = ""
+        divider.setPadding(0, 3, 0, 3)
+        content.addView(divider)
     }
 
-    private fun showMessage(message: String) {
+    private fun showLive() {
         content.removeAllViews()
-        addText(message, 17f)
+        addText("LIVE МАТЧИ", 21f)
+        addText(
+            "Подключение LIVE-результатов будет добавлено после проверки API текущих матчей.",
+            16f
+        )
     }
 
     private fun addText(value: String, size: Float) {
