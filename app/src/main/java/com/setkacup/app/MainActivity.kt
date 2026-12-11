@@ -83,7 +83,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (currentPage == "LIVE") {
                 loadLive()
-                handler.postDelayed(this, 3000)
+                handler.postDelayed(this, 1000)
             }
         }
     }
@@ -265,7 +265,7 @@ class MainActivity : Activity() {
 
         addText("LIVE МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
         addText(
-            "Текущие матчи • обновление каждые 3 секунды",
+            "Текущие матчи • обновление каждую секунду",
             13f,
             Color.rgb(125, 130, 140)
         )
@@ -570,7 +570,7 @@ class MainActivity : Activity() {
                         return@runOnUiThread
                     }
 
-                    liveCountText?.text = "Не удалось обновить данные. Повтор через 3 секунды."
+                    liveCountText?.text = "Не удалось обновить данные. Повтор через 1 секунду."
                 }
             }
 
@@ -1308,15 +1308,86 @@ class MainActivity : Activity() {
 
     private fun addHistoryCard(match: HistoryMatch) {
         val card = createCard()
+
         val date = makeText(formatDate(match.date), 11f, Color.rgb(125, 130, 140), true)
         card.addView(date)
-        val score = makeText("${match.name1}   ${match.score1} : ${match.score2}   ${match.name2}", 14f, Color.rgb(35, 38, 45), true)
-        card.addView(score)
+
+        val winner = match.winnerId.ifBlank {
+            when {
+                (match.score1.toIntOrNull() ?: 0) > (match.score2.toIntOrNull() ?: 0) -> match.player1Id
+                (match.score2.toIntOrNull() ?: 0) > (match.score1.toIntOrNull() ?: 0) -> match.player2Id
+                else -> ""
+            }
+        }
+
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, dp(9), 0, dp(9))
+
+        val left = LinearLayout(this)
+        left.orientation = LinearLayout.HORIZONTAL
+        left.gravity = Gravity.CENTER_VERTICAL
+
+        val name1 = makeText(match.name1, 13f, Color.rgb(35, 38, 45), true)
+        name1.maxLines = 1
+        name1.ellipsize = android.text.TextUtils.TruncateAt.END
+        left.addView(name1, LinearLayout.LayoutParams(0, -2, 1f))
+
+        if (winner.isNotBlank()) {
+            addHistoryBadge(left, if (winner == match.player1Id) "W" else "L")
+        }
+
+        row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val score = makeText("${match.score1} : ${match.score2}", 15f, Color.rgb(35, 38, 45), true)
+        score.gravity = Gravity.CENTER
+        score.setPadding(dp(5), 0, dp(5), 0)
+        row.addView(score)
+
+        val right = LinearLayout(this)
+        right.orientation = LinearLayout.HORIZONTAL
+        right.gravity = Gravity.CENTER_VERTICAL
+
+        if (winner.isNotBlank()) {
+            addHistoryBadge(right, if (winner == match.player2Id) "W" else "L")
+        }
+
+        val name2 = makeText(match.name2, 13f, Color.rgb(35, 38, 45), true)
+        name2.maxLines = 1
+        name2.gravity = Gravity.END
+        name2.ellipsize = android.text.TextUtils.TruncateAt.END
+        right.addView(name2, LinearLayout.LayoutParams(0, -2, 1f))
+
+        row.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
+        card.addView(row)
+
         if (match.sets.isNotEmpty()) {
             val sets = makeText("Партии: ${match.sets.joinToString("   ")}", 12f, Color.rgb(110, 115, 125))
             card.addView(sets)
         }
+
         content.addView(card)
+    }
+
+    private fun addHistoryBadge(parent: LinearLayout, result: String) {
+        val badge = makeText(
+            result,
+            11f,
+            Color.WHITE,
+            true
+        )
+        badge.gravity = Gravity.CENTER
+        badge.background = roundedBackground(
+            if (result == "W") Color.rgb(35, 170, 90) else Color.rgb(220, 55, 65),
+            5
+        )
+        badge.setPadding(dp(6), dp(3), dp(6), dp(3))
+
+        val params = LinearLayout.LayoutParams(-2, -2)
+        params.marginStart = dp(5)
+        params.marginEnd = dp(5)
+        parent.addView(badge, params)
     }
 
     private fun formatDate(value: String): String {
