@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     private var liveCountText: TextView? = null
     private var liveEmptyText: TextView? = null
     private var returnToPage = "SCHEDULE"
+    private var scheduleRequestToken = 0
     private var detailRequestToken = 0
     private var detailPlayer1Id = ""
     private var detailPlayer2Id = ""
@@ -88,11 +89,13 @@ class MainActivity : Activity() {
     }
 
     private data class ScheduleMatch(
+        val matchId: String,
         val player1Id: String,
         val player2Id: String,
         val name1: String,
         val name2: String,
-        val time: String
+        val time: String,
+        val startMillis: Long
     )
 
     private data class LiveMatch(
@@ -193,6 +196,15 @@ class MainActivity : Activity() {
         }
 
         openSchedule()
+    }
+
+    @Deprecated("Deprecated in Android API; retained for compatibility with this app's minimum SDK")
+    override fun onBackPressed() {
+        if (currentPage == "DETAILS") {
+            if (returnToPage == "LIVE") openLive() else openSchedule()
+            return
+        }
+        super.onBackPressed()
     }
 
     private fun makeTab(value: String): TextView {
@@ -310,97 +322,169 @@ class MainActivity : Activity() {
     // ---------------- РАСПИСАНИЕ ----------------
 
     private fun loadSchedule() {
+        scheduleRequestToken++
+        val token = scheduleRequestToken
+
         content.removeAllViews()
         addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
-        addText("Загрузка расписания...", 15f)
+        addText("Загрузка матчей на ближайшие 24 часа...", 15f)
 
-        val request = Request.Builder()
-            .url("https://tabletennis.setkacup.com/api/Matches/nearest/ru")
-            .build()
+        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        dateFormat.timeZone = TimeZone.getDefault()
+        val today = Calendar.getInstance()
+        val tomorrow = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+        val dates = listOf(dateFormat.format(today.time), dateFormat.format(tomorrow.time))
+        val tournaments = Collections.synchronizedMap(LinkedHashMap<String, JSONObject>())
+        val remaining = AtomicInteger(dates.size)
+        val errors = AtomicInteger(0)
 
-        client.newCall(request).enqueue(object : Callback {
+        for (date in dates) {
+            val request = Request.Builder()
+                .url("https://tabletennis.setkacup.com/api/Tournaments/ru?date=$date")
+                .build()
 
-            override fun onFailure(call: Call, e: IOException) {
-                runOnUiThread {
-                    if (currentPage != "SCHEDULE") return@runOnUiThread
-
-                    content.removeAllViews()
-                    addText("Ошибка соединения: ${e.message}", 15f)
+            client.newCall(request).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    errors.incrementAndGet()
+                    finishTournamentDateLoad(remaining, tournaments, errors, token)
                 }
-            }
 
-            override fun onResponse(call: Call, response: Response) {
-                val successful = response.isSuccessful
-                val code = response.code
-                val body = response.body?.string() ?: ""
-
-                runOnUiThread {
-                    if (currentPage != "SCHEDULE") return@runOnUiThread
-
-                    if (!successful) {
-                        content.removeAllViews()
-                        addText("Ошибка сервера: $code", 15f)
-                        return@runOnUiThread
+                override fun onResponse(call: Call, response: Response) {
+                    val successful = response.isSuccessful
+                    val body = response.body?.string() ?: ""
+                    if (successful) {
+                        try {
+                            val array = JSONArray(body)
+                            synchronized(tournaments) {
+                                for (i in 0 until array.length()) {
+                                    val item = array.optJSONObject(i) ?: continue
+                                    val id = item.optString("id", "")
+                                    if (id.isNotBlank() && id != "0") tournaments[id] = item
+                                }
+                            }
+                        } catch (_: Exception) {
+                            errors.incrementAndGet()
+                        }
+                    } else {
+                        errors.incrementAndGet()
                     }
-
-                    try {
-                        val matches = JSONArray(body)
-                        loadPlayerCountries(matches)
-                    } catch (e: Exception) {
-                        content.removeAllViews()
-                        addText("Ошибка обработки данных: ${e.message}", 15f)
-                    }
+                    finishTournamentDateLoad(remaining, tournaments, errors, token)
                 }
-            }
-        })
+            })
+        }
     }
 
-    private fun loadPlayerCountries(matches: JSONArray) {
+    private fun finishTournamentDateLoad(
+        remaining: AtomicInteger,
+        tournaments: Map<String, JSONObject>,
+        errors: AtomicInteger,
+        token: Int
+    ) {
+        if (remaining.decrementAndGet() != 0) return
+        val ids = synchronized(tournaments) { tournaments.keys.toList() }
+        runOnUiThread {
+            if (currentPage != "SCHEDULE" || token != scheduleRequestToken) return@runOnUiThread
+            if (ids.isEmpty()) {
+                content.removeAllViews()
+                addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
+                addEmptyMessage(if (errors.get() > 0) "Не удалось загрузить расписание. Проверьте интернет и попробуйте ещё раз." else "На ближайшие 24 часа турниры не запланированы.")
+            } else {
+                loadMatchesFromTournaments(ids, token)
+            }
+        }
+    }
+
+    private fun loadMatchesFromTournaments(tournamentIds: List<String>, token: Int) {
+        content.removeAllViews()
+        addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
+        addText("Получаем матчи из ${tournamentIds.size} турниров...", 14f)
+
+        val matchesById = ConcurrentHashMap<String, JSONObject>()
+        val remaining = AtomicInteger(tournamentIds.size)
+
+        for (tournamentId in tournamentIds) {
+            val request = Request.Builder()
+                .url("https://tabletennis.setkacup.com/api/Matches/ru?tournamentId=$tournamentId")
+                .build()
+
+            client.newCall(request).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    finishTournamentMatchesLoad(remaining, matchesById, token)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val body = response.body?.string() ?: ""
+                    if (response.isSuccessful) {
+                        try {
+                            val array = JSONArray(body)
+                            for (i in 0 until array.length()) {
+                                val match = array.optJSONObject(i) ?: continue
+                                val id = match.optString("id", "")
+                                if (id.isNotBlank() && id != "0") matchesById.putIfAbsent(id, match)
+                            }
+                        } catch (_: Exception) { }
+                    }
+                    finishTournamentMatchesLoad(remaining, matchesById, token)
+                }
+            })
+        }
+    }
+
+    private fun finishTournamentMatchesLoad(
+        remaining: AtomicInteger,
+        matchesById: ConcurrentHashMap<String, JSONObject>,
+        token: Int
+    ) {
+        if (remaining.decrementAndGet() != 0) return
+
+        val now = System.currentTimeMillis()
+        val limit = now + 24L * 60L * 60L * 1000L
         val schedule = mutableListOf<ScheduleMatch>()
         val playerIds = mutableSetOf<String>()
 
-        for (i in 0 until matches.length()) {
-            val match = matches.getJSONObject(i)
+        for (match in matchesById.values) {
+            // 3 = завершённый матч. LIVE отображается в отдельной вкладке.
+            if (match.optInt("statusId", 0) == 3) continue
 
-            val male1 = match.optBoolean("player1Gender", false)
-            val male2 = match.optBoolean("player2Gender", false)
+            val player1 = match.optJSONObject("player1") ?: continue
+            val player2 = match.optJSONObject("player2") ?: continue
+            if (!player1.optBoolean("gender", false) || !player2.optBoolean("gender", false)) continue
 
-            if (!male1 || !male2) continue
+            val startDate = match.optString("startDate", "")
+            val startMillis = parseApiDate(startDate)?.time ?: continue
+            if (startMillis < now || startMillis > limit) continue
 
-            val id1 = match.optString("player1Id", "")
-            val id2 = match.optString("player2Id", "")
-
-            val name1 = match.optString("player1FirstName") +
-                " " + match.optString("player1LastName")
-
-            val name2 = match.optString("player2FirstName") +
-                " " + match.optString("player2LastName")
+            val id1 = player1.optString("id", "")
+            val id2 = player2.optString("id", "")
+            val name1 = (player1.optString("firstName") + " " + player1.optString("lastName")).trim()
+            val name2 = (player2.optString("firstName") + " " + player2.optString("lastName")).trim()
+            if (id1.isBlank() || id2.isBlank() || name1.isBlank() || name2.isBlank()) continue
 
             schedule.add(
                 ScheduleMatch(
-                    id1,
-                    id2,
-                    name1.trim(),
-                    name2.trim(),
-                    formatTime(match.optString("startDate"))
+                    match.optString("id", ""), id1, id2, name1, name2,
+                    formatScheduleTime(startMillis), startMillis
                 )
             )
-
-            if (id1.isNotBlank() && id1 != "0") playerIds.add(id1)
-            if (id2.isNotBlank() && id2 != "0") playerIds.add(id2)
+            playerIds.add(id1)
+            playerIds.add(id2)
         }
 
-        if (schedule.isEmpty()) {
-            showFilteredMatches(schedule, emptyMap())
-            return
-        }
-
-        addLoadingMessage("Проверка стран игроков...")
-
-        resolveCountries(playerIds) { countries ->
-            runOnUiThread {
-                if (currentPage == "SCHEDULE") {
-                    showFilteredMatches(schedule, countries)
+        schedule.sortBy { it.startMillis }
+        runOnUiThread {
+            if (currentPage != "SCHEDULE" || token != scheduleRequestToken) return@runOnUiThread
+            if (schedule.isEmpty()) {
+                content.removeAllViews()
+                addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
+                addEmptyMessage("Подходящих предстоящих матчей на ближайшие 24 часа нет.")
+            } else {
+                addLoadingMessage("Проверка стран игроков...")
+                resolveCountries(playerIds) { countries ->
+                    runOnUiThread {
+                        if (currentPage == "SCHEDULE" && token == scheduleRequestToken) {
+                            showFilteredMatches(schedule, countries)
+                        }
+                    }
                 }
             }
         }
@@ -412,18 +496,13 @@ class MainActivity : Activity() {
     ) {
         content.removeAllViews()
         addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
+        addText("Расписание на следующие 24 часа", 13f, Color.rgb(125, 130, 140))
 
         var shown = 0
-
         for (match in schedule) {
             val country1 = countries[match.player1Id] ?: ""
             val country2 = countries[match.player2Id] ?: ""
-
-            if (isExcludedCountry(country1) ||
-                isExcludedCountry(country2)) {
-                continue
-            }
-
+            if (isExcludedCountry(country1) || isExcludedCountry(country2)) continue
             addScheduleCard(match)
             shown++
         }
@@ -433,6 +512,40 @@ class MainActivity : Activity() {
         } else {
             addText("Найдено матчей: $shown", 13f, Color.rgb(125, 130, 140))
         }
+    }
+
+    private fun formatScheduleTime(startMillis: Long): String {
+        val matchCalendar = Calendar.getInstance().apply { timeInMillis = startMillis }
+        val todayCalendar = Calendar.getInstance()
+        val tomorrowCalendar = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }
+        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(startMillis))
+        return when {
+            matchCalendar.get(Calendar.YEAR) == todayCalendar.get(Calendar.YEAR) &&
+                matchCalendar.get(Calendar.DAY_OF_YEAR) == todayCalendar.get(Calendar.DAY_OF_YEAR) -> "СЕГОДНЯ • $time"
+            matchCalendar.get(Calendar.YEAR) == tomorrowCalendar.get(Calendar.YEAR) &&
+                matchCalendar.get(Calendar.DAY_OF_YEAR) == tomorrowCalendar.get(Calendar.DAY_OF_YEAR) -> "ЗАВТРА • $time"
+            else -> SimpleDateFormat("dd.MM • HH:mm", Locale.getDefault()).format(Date(startMillis))
+        }
+    }
+
+    private fun parseApiDate(value: String): Date? {
+        if (value.isBlank()) return null
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ssXXX"
+        )
+        for (pattern in patterns) {
+            try {
+                val parser = SimpleDateFormat(pattern, Locale.US)
+                if (pattern.endsWith("'Z'")) parser.timeZone = TimeZone.getTimeZone("UTC")
+                parser.isLenient = false
+                val parsed = parser.parse(value)
+                if (parsed != null) return parsed
+            } catch (_: Exception) { }
+        }
+        return null
     }
 
     // ---------------- LIVE ----------------
@@ -686,15 +799,9 @@ class MainActivity : Activity() {
 
     private fun isExcludedCountry(country: String): Boolean {
         val value = country.lowercase(Locale.ROOT)
-            .replace('ё', 'е')
-            .trim()
 
-        // API может вернуть как двухбуквенный код, так и полное название страны.
-        val hasCode = Regex("""(^|[^a-z])(cz|ro)([^a-z]|$)""")
+        return Regex("""(^|[^a-z])(cz|ro)([^a-z]|$)""")
             .containsMatchIn(value)
-        val isRomania = value.contains("romania") || value.contains("румыни")
-        val isCzechia = value.contains("czech") || value.contains("чех")
-        return hasCode || isRomania || isCzechia
     }
 
     // ---------------- КАРТОЧКИ ----------------
@@ -703,7 +810,7 @@ class MainActivity : Activity() {
         val card = createCard()
 
         val time = makeText(
-            "НАЧАЛО • ${match.time}",
+            match.time,
             12f,
             Color.rgb(125, 130, 140),
             true
@@ -1203,91 +1310,10 @@ class MainActivity : Activity() {
         val card = createCard()
         val date = makeText(formatDate(match.date), 11f, Color.rgb(125, 130, 140), true)
         card.addView(date)
-
-        val winnerId = when {
-            match.winnerId.isNotBlank() -> match.winnerId
-            match.score1.toIntOrNull() != null && match.score2.toIntOrNull() != null ->
-                if (match.score1.toInt() > match.score2.toInt()) match.player1Id
-                else if (match.score2.toInt() > match.score1.toInt()) match.player2Id
-                else ""
-            else -> ""
-        }
-
-        val playersRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, dp(4))
-        }
-
-        fun resultBadge(letter: String, color: Int): TextView = TextView(this).apply {
-            text = letter
-            textSize = 11f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            background = roundedBackground(color, 5)
-            setPadding(dp(6), dp(3), dp(6), dp(3))
-        }
-
-        // In a player's own history, mark only that investigated player's result:
-        // W for a win and L for a loss. In H2H, mark the match winner with W.
-        val historyPlayerId = when (detailSelectedTab) {
-            "PLAYER1" -> detailPlayer1Id
-            "PLAYER2" -> detailPlayer2Id
-            else -> ""
-        }
-        val isOwnHistory = historyPlayerId.isNotBlank()
-        val firstBadge = if (isOwnHistory && historyPlayerId == match.player1Id) {
-            if (winnerId == historyPlayerId) resultBadge("W", Color.rgb(22, 163, 74))
-            else if (winnerId.isNotBlank()) resultBadge("L", Color.rgb(220, 38, 38))
-            else null
-        } else if (!isOwnHistory && winnerId == match.player1Id) {
-            resultBadge("W", Color.rgb(22, 163, 74))
-        } else null
-
-        val secondBadge = if (isOwnHistory && historyPlayerId == match.player2Id) {
-            if (winnerId == historyPlayerId) resultBadge("W", Color.rgb(22, 163, 74))
-            else if (winnerId.isNotBlank()) resultBadge("L", Color.rgb(220, 38, 38))
-            else null
-        } else if (!isOwnHistory && winnerId == match.player2Id) {
-            resultBadge("W", Color.rgb(22, 163, 74))
-        } else null
-
-        val firstPlayer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        firstBadge?.let { firstPlayer.addView(it) }
-        firstPlayer.addView(makeText(match.name1, 12f, Color.rgb(35, 38, 45), true).apply {
-            maxLines = 2
-            setPadding(dp(4), 0, 0, 0)
-        })
-
-        val secondPlayer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
-        }
-        secondPlayer.addView(makeText(match.name2, 12f, Color.rgb(35, 38, 45), true).apply {
-            maxLines = 2
-            gravity = Gravity.END
-            setPadding(0, 0, dp(4), 0)
-        })
-        secondBadge?.let { secondPlayer.addView(it) }
-
-        val score = makeText("${match.score1} : ${match.score2}", 14f, Color.rgb(35, 38, 45), true).apply {
-            gravity = Gravity.CENTER
-        }
-        playersRow.addView(firstPlayer, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        playersRow.addView(score, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(7)
-            marginEnd = dp(7)
-        })
-        playersRow.addView(secondPlayer, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        card.addView(playersRow)
-
+        val score = makeText("${match.name1}   ${match.score1} : ${match.score2}   ${match.name2}", 14f, Color.rgb(35, 38, 45), true)
+        card.addView(score)
         if (match.sets.isNotEmpty()) {
             val sets = makeText("Партии: ${match.sets.joinToString("   ")}", 12f, Color.rgb(110, 115, 125))
-            sets.setPadding(0, dp(5), 0, 0)
             card.addView(sets)
         }
         content.addView(card)
