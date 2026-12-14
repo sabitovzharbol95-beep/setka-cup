@@ -1348,13 +1348,101 @@ class MainActivity : Activity() {
         val card = createCard()
         val date = makeText(formatDate(match.date), 11f, Color.rgb(125, 130, 140), true)
         card.addView(date)
-        val score = makeText("${match.name1}   ${match.score1} : ${match.score2}   ${match.name2}", 14f, Color.rgb(35, 38, 45), true)
-        card.addView(score)
+
+        // В H2H отмечаем победителя значком W. В истории конкретного игрока
+        // отмечаем только его результат: W при победе или L при поражении.
+        val winnerId = historyWinnerId(match)
+        val trackedPlayerId = when (detailSelectedTab) {
+            "PLAYER1" -> detailPlayer1Id
+            "PLAYER2" -> detailPlayer2Id
+            else -> ""
+        }
+        val resultBadge = when {
+            detailSelectedTab == "H2H" && winnerId == match.player1Id -> "W"
+            detailSelectedTab == "H2H" && winnerId == match.player2Id -> "W"
+            trackedPlayerId == match.player1Id && winnerId == match.player1Id -> "W"
+            trackedPlayerId == match.player1Id && winnerId.isNotBlank() -> "L"
+            trackedPlayerId == match.player2Id && winnerId == match.player2Id -> "W"
+            trackedPlayerId == match.player2Id && winnerId.isNotBlank() -> "L"
+            else -> ""
+        }
+        val badgeColor = if (resultBadge == "W") Color.rgb(35, 170, 95) else Color.rgb(220, 65, 75)
+
+        val scoreRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val leftSide = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val rightSide = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val name1 = makeText(match.name1, 13f, Color.rgb(35, 38, 45), true)
+        name1.maxLines = 2
+        name1.setPadding(0, dp(5), 0, dp(5))
+        val name2 = makeText(match.name2, 13f, Color.rgb(35, 38, 45), true)
+        name2.maxLines = 2
+        name2.setPadding(0, dp(5), 0, dp(5))
+
+        // Позиция W соответствует стороне победителя: перед именем первого,
+        // после имени второго. В индивидуальной истории L/W стоит рядом
+        // только с именем игрока, чья история открыта.
+        if (resultBadge.isNotBlank() &&
+            (detailSelectedTab == "H2H" && winnerId == match.player1Id ||
+             detailSelectedTab != "H2H" && trackedPlayerId == match.player1Id)) {
+            leftSide.addView(createHistoryBadge(resultBadge, badgeColor))
+        }
+        leftSide.addView(name1, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val score = makeText("${match.score1} : ${match.score2}", 14f, Color.rgb(35, 38, 45), true)
+        score.gravity = Gravity.CENTER
+        score.setPadding(dp(5), 0, dp(5), 0)
+
+        rightSide.addView(name2, LinearLayout.LayoutParams(0, -2, 1f))
+        if (resultBadge.isNotBlank() &&
+            (detailSelectedTab == "H2H" && winnerId == match.player2Id ||
+             detailSelectedTab != "H2H" && trackedPlayerId == match.player2Id)) {
+            rightSide.addView(createHistoryBadge(resultBadge, badgeColor))
+        }
+
+        scoreRow.addView(leftSide, LinearLayout.LayoutParams(0, -2, 1f))
+        scoreRow.addView(score, LinearLayout.LayoutParams(-2, -2))
+        scoreRow.addView(rightSide, LinearLayout.LayoutParams(0, -2, 1f))
+        card.addView(scoreRow)
+
         if (match.sets.isNotEmpty()) {
             val sets = makeText("Партии: ${match.sets.joinToString("   ")}", 12f, Color.rgb(110, 115, 125))
             card.addView(sets)
         }
         content.addView(card)
+    }
+
+    private fun historyWinnerId(match: HistoryMatch): String {
+        if (match.winnerId.isNotBlank()) return match.winnerId
+        val score1 = match.score1.toIntOrNull() ?: 0
+        val score2 = match.score2.toIntOrNull() ?: 0
+        return when {
+            score1 > score2 -> match.player1Id
+            score2 > score1 -> match.player2Id
+            else -> ""
+        }
+    }
+
+    private fun createHistoryBadge(value: String, color: Int): TextView {
+        return makeText(value, 10f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = roundedBackground(color, 5)
+            setPadding(dp(6), dp(3), dp(6), dp(3))
+            val params = LinearLayout.LayoutParams(-2, -2)
+            params.marginEnd = dp(5)
+            params.marginStart = dp(5)
+            layoutParams = params
+        }
     }
 
     private fun formatDate(value: String): String {
