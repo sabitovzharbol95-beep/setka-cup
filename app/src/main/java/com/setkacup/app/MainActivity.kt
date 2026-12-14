@@ -24,6 +24,7 @@ class MainActivity : Activity() {
 
     private val client = OkHttpClient()
     private lateinit var content: LinearLayout
+    private lateinit var mainScroll: ScrollView
     private lateinit var scheduleTab: TextView
     private lateinit var liveTab: TextView
 
@@ -35,6 +36,10 @@ class MainActivity : Activity() {
     private var liveEmptyText: TextView? = null
     private var returnToPage = "SCHEDULE"
     private var scheduleRequestToken = 0
+    private var scheduleCacheReady = false
+    private var cachedSchedule: List<ScheduleMatch> = emptyList()
+    private var cachedScheduleCountries: Map<String, String> = emptyMap()
+    private var scheduleScrollY = 0
     private var detailRequestToken = 0
     private var detailPlayer1Id = ""
     private var detailPlayer2Id = ""
@@ -83,7 +88,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (currentPage == "LIVE") {
                 loadLive()
-                handler.postDelayed(this, 1000)
+                handler.postDelayed(this, 3000)
             }
         }
     }
@@ -167,17 +172,17 @@ class MainActivity : Activity() {
 
         root.addView(tabs)
 
-        val scroll = ScrollView(this)
-        scroll.isFillViewport = true
+        mainScroll = ScrollView(this)
+        mainScroll.isFillViewport = true
 
         content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
         content.setPadding(dp(15), dp(14), dp(15), dp(24))
 
-        scroll.addView(content)
+        mainScroll.addView(content)
 
         root.addView(
-            scroll,
+            mainScroll,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
@@ -201,7 +206,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API; retained for compatibility with this app's minimum SDK")
     override fun onBackPressed() {
         if (currentPage == "DETAILS") {
-            if (returnToPage == "LIVE") openLive() else openSchedule()
+            if (returnToPage == "LIVE") openLive() else restoreSchedule()
             return
         }
         super.onBackPressed()
@@ -251,7 +256,24 @@ class MainActivity : Activity() {
         handler.removeCallbacks(liveRefreshRunnable)
         liveCall?.cancel()
         updateTabs()
+        // Нажатие вкладки «Ближайшие матчи» означает явное обновление с сервера.
         loadSchedule()
+    }
+
+    /** Возвращает уже загруженное расписание из памяти, не обращаясь к API повторно. */
+    private fun restoreSchedule() {
+        currentPage = "SCHEDULE"
+        handler.removeCallbacks(liveRefreshRunnable)
+        liveCall?.cancel()
+        updateTabs()
+
+        if (!scheduleCacheReady) {
+            loadSchedule()
+            return
+        }
+
+        showFilteredMatches(cachedSchedule, cachedScheduleCountries)
+        mainScroll.post { mainScroll.scrollTo(0, scheduleScrollY) }
     }
 
     private fun openLive() {
@@ -265,7 +287,7 @@ class MainActivity : Activity() {
 
         addText("LIVE МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
         addText(
-            "Текущие матчи • обновление каждую секунду",
+            "Текущие матчи • обновление каждые 3 секунды",
             13f,
             Color.rgb(125, 130, 140)
         )
@@ -322,6 +344,7 @@ class MainActivity : Activity() {
     // ---------------- РАСПИСАНИЕ ----------------
 
     private fun loadSchedule() {
+        scheduleCacheReady = false
         scheduleRequestToken++
         val token = scheduleRequestToken
 
@@ -385,6 +408,9 @@ class MainActivity : Activity() {
         runOnUiThread {
             if (currentPage != "SCHEDULE" || token != scheduleRequestToken) return@runOnUiThread
             if (ids.isEmpty()) {
+                cachedSchedule = emptyList()
+                cachedScheduleCountries = emptyMap()
+                scheduleCacheReady = true
                 content.removeAllViews()
                 addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
                 addEmptyMessage(if (errors.get() > 0) "Не удалось загрузить расписание. Проверьте интернет и попробуйте ещё раз." else "На ближайшие 24 часа турниры не запланированы.")
@@ -474,6 +500,9 @@ class MainActivity : Activity() {
         runOnUiThread {
             if (currentPage != "SCHEDULE" || token != scheduleRequestToken) return@runOnUiThread
             if (schedule.isEmpty()) {
+                cachedSchedule = emptyList()
+                cachedScheduleCountries = emptyMap()
+                scheduleCacheReady = true
                 content.removeAllViews()
                 addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
                 addEmptyMessage("Подходящих предстоящих матчей на ближайшие 24 часа нет.")
@@ -494,6 +523,12 @@ class MainActivity : Activity() {
         schedule: List<ScheduleMatch>,
         countries: Map<String, String>
     ) {
+        // Сохраняем уже обработанные данные, чтобы возврат из карточки матча
+        // не запускал повторную загрузку турниров, матчей и стран игроков.
+        cachedSchedule = schedule.toList()
+        cachedScheduleCountries = HashMap(countries)
+        scheduleCacheReady = true
+
         content.removeAllViews()
         addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
         addText("Расписание на следующие 24 часа", 13f, Color.rgb(125, 130, 140))
@@ -570,7 +605,7 @@ class MainActivity : Activity() {
                         return@runOnUiThread
                     }
 
-                    liveCountText?.text = "Не удалось обновить данные. Повтор через 1 секунду."
+                    liveCountText?.text = "Не удалось обновить данные. Повтор через 3 секунды."
                 }
             }
 
@@ -958,6 +993,9 @@ class MainActivity : Activity() {
     ) {
         if (player1Id.isBlank() || player2Id.isBlank()) return
         returnToPage = if (currentPage == "LIVE") "LIVE" else "SCHEDULE"
+        if (returnToPage == "SCHEDULE") {
+            scheduleScrollY = mainScroll.scrollY
+        }
         currentPage = "DETAILS"
         handler.removeCallbacks(liveRefreshRunnable)
         liveCall?.cancel()
@@ -985,7 +1023,7 @@ class MainActivity : Activity() {
         back.setPadding(dp(4), dp(8), 0, dp(14))
         back.isClickable = true
         back.setOnClickListener {
-            if (returnToPage == "LIVE") openLive() else openSchedule()
+            if (returnToPage == "LIVE") openLive() else restoreSchedule()
         }
         content.addView(back)
 
@@ -1308,86 +1346,15 @@ class MainActivity : Activity() {
 
     private fun addHistoryCard(match: HistoryMatch) {
         val card = createCard()
-
         val date = makeText(formatDate(match.date), 11f, Color.rgb(125, 130, 140), true)
         card.addView(date)
-
-        val winner = match.winnerId.ifBlank {
-            when {
-                (match.score1.toIntOrNull() ?: 0) > (match.score2.toIntOrNull() ?: 0) -> match.player1Id
-                (match.score2.toIntOrNull() ?: 0) > (match.score1.toIntOrNull() ?: 0) -> match.player2Id
-                else -> ""
-            }
-        }
-
-        val row = LinearLayout(this)
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(0, dp(9), 0, dp(9))
-
-        val left = LinearLayout(this)
-        left.orientation = LinearLayout.HORIZONTAL
-        left.gravity = Gravity.CENTER_VERTICAL
-
-        val name1 = makeText(match.name1, 13f, Color.rgb(35, 38, 45), true)
-        name1.maxLines = 1
-        name1.ellipsize = android.text.TextUtils.TruncateAt.END
-        left.addView(name1, LinearLayout.LayoutParams(0, -2, 1f))
-
-        if (winner.isNotBlank()) {
-            addHistoryBadge(left, if (winner == match.player1Id) "W" else "L")
-        }
-
-        row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
-
-        val score = makeText("${match.score1} : ${match.score2}", 15f, Color.rgb(35, 38, 45), true)
-        score.gravity = Gravity.CENTER
-        score.setPadding(dp(5), 0, dp(5), 0)
-        row.addView(score)
-
-        val right = LinearLayout(this)
-        right.orientation = LinearLayout.HORIZONTAL
-        right.gravity = Gravity.CENTER_VERTICAL
-
-        if (winner.isNotBlank()) {
-            addHistoryBadge(right, if (winner == match.player2Id) "W" else "L")
-        }
-
-        val name2 = makeText(match.name2, 13f, Color.rgb(35, 38, 45), true)
-        name2.maxLines = 1
-        name2.gravity = Gravity.END
-        name2.ellipsize = android.text.TextUtils.TruncateAt.END
-        right.addView(name2, LinearLayout.LayoutParams(0, -2, 1f))
-
-        row.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
-        card.addView(row)
-
+        val score = makeText("${match.name1}   ${match.score1} : ${match.score2}   ${match.name2}", 14f, Color.rgb(35, 38, 45), true)
+        card.addView(score)
         if (match.sets.isNotEmpty()) {
             val sets = makeText("Партии: ${match.sets.joinToString("   ")}", 12f, Color.rgb(110, 115, 125))
             card.addView(sets)
         }
-
         content.addView(card)
-    }
-
-    private fun addHistoryBadge(parent: LinearLayout, result: String) {
-        val badge = makeText(
-            result,
-            11f,
-            Color.WHITE,
-            true
-        )
-        badge.gravity = Gravity.CENTER
-        badge.background = roundedBackground(
-            if (result == "W") Color.rgb(35, 170, 90) else Color.rgb(220, 55, 65),
-            5
-        )
-        badge.setPadding(dp(6), dp(3), dp(6), dp(3))
-
-        val params = LinearLayout.LayoutParams(-2, -2)
-        params.marginStart = dp(5)
-        params.marginEnd = dp(5)
-        parent.addView(badge, params)
     }
 
     private fun formatDate(value: String): String {
