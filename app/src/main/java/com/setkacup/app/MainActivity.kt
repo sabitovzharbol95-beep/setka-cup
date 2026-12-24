@@ -57,6 +57,18 @@ class MainActivity : Activity() {
     private var detailHistory2Loaded = false
     private var detailTabs: LinearLayout? = null
     private var detailHeader: LinearLayout? = null
+    private var detailAnalyzerView: TextView? = null
+    private var detailAnalyzerLoaded1 = false
+    private var detailAnalyzerLoaded2 = false
+    private var detailAnalyzerHistory1: List<HistoryMatch> = emptyList()
+    private var detailAnalyzerHistory2: List<HistoryMatch> = emptyList()
+    private var detailAnalyzerH2hReady = false
+    private var detailAnalyzerH2h: List<HistoryMatch> = emptyList()
+    private val ratingInfoCache = ConcurrentHashMap<String, PlayerRatingInfo>()
+    private val ratingIndexCallbacks = mutableListOf<() -> Unit>()
+    private var ratingIndexLoaded = false
+    private var ratingIndexLoading = false
+    private var medianSetkaRating = 0.0
 
     private data class HistoryMatch(
         val matchId: String,
@@ -69,6 +81,30 @@ class MainActivity : Activity() {
         val date: String,
         val sets: List<String>,
         val winnerId: String
+    )
+
+    private data class PlayerRatingInfo(
+        val id: String,
+        val gender: Boolean,
+        val country: String,
+        val ratingSc: Double?,
+        val wins: Int,
+        val losses: Int,
+        val totalMatches: Int
+    )
+
+    private data class AnalyzerResult(
+        val probability1: Int,
+        val probability2: Int,
+        val sample1: Int,
+        val sample2: Int,
+        val h2hCount: Int,
+        val h2hWins1: Int,
+        val h2hWins2: Int,
+        val rating1: Double?,
+        val rating2: Double?,
+        val opponentRatingCoverage: Int,
+        val confidence: String
     )
 
     private data class LiveCardViews(
@@ -1015,6 +1051,13 @@ class MainActivity : Activity() {
         detailWins2 = 0
         detailHistory1Loaded = false
         detailHistory2Loaded = false
+        detailAnalyzerLoaded1 = false
+        detailAnalyzerLoaded2 = false
+        detailAnalyzerHistory1 = emptyList()
+        detailAnalyzerHistory2 = emptyList()
+        detailAnalyzerH2hReady = false
+        detailAnalyzerH2h = emptyList()
+        detailAnalyzerView = null
         detailWinView1 = null
         detailWinView2 = null
 
@@ -1089,6 +1132,21 @@ class MainActivity : Activity() {
         header.addView(playerRow)
         content.addView(header)
 
+        val analyzerCard = createCard()
+        analyzerCard.setPadding(dp(14), dp(13), dp(14), dp(13))
+        val analyzerTitle = makeText("АНАЛИЗ ВЕРОЯТНОСТИ ПОБЕДЫ", 12f, Color.rgb(35, 112, 235), true)
+        analyzerCard.addView(analyzerTitle)
+        val analyzerText = makeText("Загружаем рейтинги и последние матчи игроков...", 13f, Color.rgb(65, 75, 90), false)
+        analyzerText.setPadding(0, dp(8), 0, 0)
+        detailAnalyzerView = analyzerText
+        analyzerCard.addView(analyzerText)
+        val analyzerNote = makeText("Оценка ориентировочная и не гарантирует результат.", 10.5f, Color.rgb(130, 135, 145), false)
+        analyzerNote.setPadding(0, dp(7), 0, 0)
+        analyzerCard.addView(analyzerNote)
+        val analyzerParams = LinearLayout.LayoutParams(-1, -2)
+        analyzerParams.topMargin = dp(10)
+        content.addView(analyzerCard, analyzerParams)
+
         val sectionTitle = makeText("Прошедшие матчи", 17f, Color.rgb(20, 42, 76), true)
         sectionTitle.gravity = Gravity.CENTER
         sectionTitle.setPadding(0, dp(20), 0, dp(12))
@@ -1112,6 +1170,9 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (currentPage == "DETAILS" && token == detailRequestToken) {
                         detailH2h = emptyList()
+                        detailAnalyzerH2h = emptyList()
+                        detailAnalyzerH2hReady = true
+                        maybeRenderAnalyzer(token)
                         renderDetailContent()
                         loadDetailPlayerHistories(player1Id, player2Id, token)
                     }
@@ -1133,8 +1194,12 @@ class MainActivity : Activity() {
                 } catch (_: Exception) { }
                 runOnUiThread {
                     if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
-                    detailH2h = parsed.sortedByDescending { it.date }.take(10)
+                    val sortedH2h = parsed.sortedByDescending { it.date }
+                    detailH2h = sortedH2h.take(10)
                     calculateDetailWins()
+                    detailAnalyzerH2h = sortedH2h
+                    detailAnalyzerH2hReady = true
+                    maybeRenderAnalyzer(token)
                     renderDetailContent()
                     loadDetailPlayerHistories(player1Id, player2Id, token)
                 }
@@ -1143,24 +1208,197 @@ class MainActivity : Activity() {
     }
 
     private fun loadDetailPlayerHistories(player1Id: String, player2Id: String, token: Int) {
-        loadPlayerHistory(player1Id) { first ->
-            if (currentPage != "DETAILS" || token != detailRequestToken) return@loadPlayerHistory
-            runOnUiThread {
-                if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
-                detailHistory1 = first.take(20)
-                detailHistory1Loaded = true
-                renderDetailContent()
+        loadRatingIndex {
+            if (currentPage != "DETAILS" || token != detailRequestToken) return@loadRatingIndex
+            loadPlayerHistory(player1Id, 30, true) { first ->
+                if (currentPage != "DETAILS" || token != detailRequestToken) return@loadPlayerHistory
+                runOnUiThread {
+                    if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
+                    detailAnalyzerHistory1 = first.take(30)
+                    detailAnalyzerLoaded1 = true
+                    detailHistory1 = first.take(20)
+                    detailHistory1Loaded = true
+                    maybeRenderAnalyzer(token)
+                    renderDetailContent()
+                }
+            }
+            loadPlayerHistory(player2Id, 30, true) { second ->
+                if (currentPage != "DETAILS" || token != detailRequestToken) return@loadPlayerHistory
+                runOnUiThread {
+                    if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
+                    detailAnalyzerHistory2 = second.take(30)
+                    detailAnalyzerLoaded2 = true
+                    detailHistory2 = second.take(20)
+                    detailHistory2Loaded = true
+                    maybeRenderAnalyzer(token)
+                    renderDetailContent()
+                }
             }
         }
-        loadPlayerHistory(player2Id) { second ->
-            if (currentPage != "DETAILS" || token != detailRequestToken) return@loadPlayerHistory
-            runOnUiThread {
-                if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
-                detailHistory2 = second.take(20)
-                detailHistory2Loaded = true
-                renderDetailContent()
+    }
+
+    // Загружаем единый справочник игроков: HAR Setka Cup показывает, что
+    // один ответ paged содержит все страницы списка игроков и их ratingSc.
+    private fun loadRatingIndex(onComplete: () -> Unit) {
+        if (ratingIndexLoaded) { onComplete(); return }
+        ratingIndexCallbacks.add(onComplete)
+        if (ratingIndexLoading) return
+        ratingIndexLoading = true
+        val request = Request.Builder()
+            .url("https://tabletennis.setkacup.com/api/Players/ru/paged?gender=-1&count=12&")
+            .build()
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                finishRatingIndex(false)
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val body = response.body?.string() ?: ""
+                var success = false
+                try {
+                    if (response.isSuccessful) {
+                        val root = JSONObject(body)
+                        val pages = root.optJSONObject("players") ?: JSONObject()
+                        val ratings = mutableListOf<Double>()
+                        val keys = pages.keys()
+                        while (keys.hasNext()) {
+                            val page = pages.optJSONArray(keys.next()) ?: continue
+                            for (i in 0 until page.length()) {
+                                val item = page.optJSONObject(i) ?: continue
+                                val id = item.optString("id", "")
+                                if (id.isBlank()) continue
+                                val rawRating = if (item.has("ratingSc") && !item.isNull("ratingSc")) item.optDouble("ratingSc") else 0.0
+                                val rating: Double? = rawRating.takeIf { it > 0.0 && it.isFinite() }
+                                if (rating != null) ratings.add(rating)
+                                ratingInfoCache[id] = PlayerRatingInfo(
+                                    id,
+                                    item.optBoolean("gender", false),
+                                    extractCountry(item),
+                                    rating,
+                                    item.optInt("win", 0),
+                                    item.optInt("lost", 0),
+                                    item.optInt("totalMatches", 0)
+                                )
+                            }
+                        }
+                        if (ratings.isNotEmpty()) medianSetkaRating = ratings.sorted()[ratings.size / 2]
+                        success = ratingInfoCache.isNotEmpty()
+                    }
+                } catch (_: Exception) { }
+                finishRatingIndex(success)
+            }
+        })
+    }
+
+    private fun finishRatingIndex(success: Boolean) {
+        runOnUiThread {
+            ratingIndexLoading = false
+            ratingIndexLoaded = success
+            val callbacks = ratingIndexCallbacks.toList()
+            ratingIndexCallbacks.clear()
+            callbacks.forEach { it.invoke() }
+        }
+    }
+
+    private fun maybeRenderAnalyzer(token: Int) {
+        if (currentPage != "DETAILS" || token != detailRequestToken) return
+        if (!detailAnalyzerLoaded1 || !detailAnalyzerLoaded2 || !detailAnalyzerH2hReady) return
+        val result = calculateAnalyzerResult(
+            detailAnalyzerHistory1,
+            detailAnalyzerHistory2,
+            detailAnalyzerH2h
+        )
+        runOnUiThread {
+            if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
+            val view = detailAnalyzerView ?: return@runOnUiThread
+            if (result == null) {
+                view.text = "Недостаточно данных для расчёта. Нужны рейтинги и завершённые мужские матчи."
+                return@runOnUiThread
+            }
+            val r1 = result.rating1?.let { String.format(Locale.US, "%.1f", it) } ?: "нет"
+            val r2 = result.rating2?.let { String.format(Locale.US, "%.1f", it) } ?: "нет"
+            view.text = "${result.probability1}%  ${detailName1}\n${result.probability2}%  ${detailName2}\n\n" +
+                "Выборка: ${result.sample1} и ${result.sample2} матчей из последних 30\n" +
+                "Очные встречи: ${result.h2hCount} из последних 5 (${result.h2hWins1}:${result.h2hWins2})\n" +
+                "Рейтинг Setka Cup: $r1 — $r2\n" +
+                "Соперники с известным рейтингом: ${result.opponentRatingCoverage}\n" +
+                "Объём данных: ${result.confidence}"
+        }
+    }
+
+    private fun calculateAnalyzerResult(
+        history1: List<HistoryMatch>,
+        history2: List<HistoryMatch>,
+        h2h: List<HistoryMatch>
+    ): AnalyzerResult? {
+        val p1 = ratingInfoCache[detailPlayer1Id]
+        val p2 = ratingInfoCache[detailPlayer2Id]
+        val base1 = p1?.ratingSc ?: medianSetkaRating.takeIf { it > 0.0 }
+        val base2 = p2?.ratingSc ?: medianSetkaRating.takeIf { it > 0.0 }
+        if (history1.isEmpty() && history2.isEmpty() && p1?.ratingSc == null && p2?.ratingSc == null) return null
+
+        fun adjustedRating(base: Double?, history: List<HistoryMatch>, playerId: String): Pair<Double, Int> {
+            val start = base ?: medianSetkaRating
+            var weightedResidual = 0.0
+            var totalWeight = 0.0
+            var coverage = 0
+            history.sortedByDescending { it.date }.take(30).forEachIndexed { index, match ->
+                val isFirst = match.player1Id == playerId
+                val opponentId = if (isFirst) match.player2Id else match.player1Id
+                val opponent = ratingInfoCache[opponentId]
+                val opponentRating = opponent?.ratingSc
+                val ownRating = start
+                val expected = if (opponentRating != null) {
+                    1.0 / (1.0 + Math.pow(10.0, -(ownRating - opponentRating) / 12.0))
+                } else 0.5
+                if (opponentRating != null) coverage++
+                val winner = historyWinnerId(match)
+                val actual = if (winner == playerId) 1.0 else if (winner.isNotBlank()) 0.0 else 0.5
+                val weight = 1.0 / (1.0 + index * 0.035)
+                weightedResidual += (actual - expected) * weight
+                totalWeight += weight
+            }
+            val performanceAdjustment = if (totalWeight > 0.0) (weightedResidual / totalWeight) * 10.0 else 0.0
+            return Pair(start + performanceAdjustment, coverage)
+        }
+
+        val a1 = adjustedRating(base1, history1, detailPlayer1Id)
+        val a2 = adjustedRating(base2, history2, detailPlayer2Id)
+        val diff = a1.first - a2.first
+        var logOdds = diff * (Math.log(10.0) / 12.0)
+
+        val validH2h = h2h.sortedByDescending { it.date }.filter { match ->
+            val i1 = ratingInfoCache[match.player1Id]
+            val i2 = ratingInfoCache[match.player2Id]
+            i1?.gender == true && i2?.gender == true &&
+                !isExcludedCountry(i1.country) && !isExcludedCountry(i2.country)
+        }.take(5)
+        var h1 = 0
+        var h2 = 0
+        validH2h.forEach { match ->
+            when (historyWinnerId(match)) {
+                detailPlayer1Id -> h1++
+                detailPlayer2Id -> h2++
             }
         }
+        if (validH2h.isNotEmpty()) {
+            val h2hRate = (h1 + 1.0) / (validH2h.size + 2.0)
+            val h2hLogOdds = Math.log(h2hRate / (1.0 - h2hRate))
+            val influence = (validH2h.size.toDouble() / (validH2h.size + 5.0)) * 0.25
+            logOdds += h2hLogOdds * influence
+        }
+        val probability1 = (100.0 / (1.0 + Math.exp(-logOdds))).toInt().coerceIn(5, 95)
+        val probability2 = 100 - probability1
+        val minSample = minOf(history1.size, history2.size)
+        val confidence = when {
+            minSample >= 25 && validH2h.size >= 3 && (a1.second + a2.second) >= 30 -> "высокий"
+            minSample >= 12 && validH2h.size >= 2 -> "средний"
+            else -> "ограниченный"
+        }
+        return AnalyzerResult(
+            probability1, probability2, history1.size, history2.size,
+            validH2h.size, h1, h2, p1?.ratingSc, p2?.ratingSc,
+            a1.second + a2.second, confidence
+        )
     }
 
     private fun initials(name: String): String {
@@ -1252,7 +1490,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadPlayerHistory(playerId: String, onComplete: (List<HistoryMatch>) -> Unit) {
+    private fun loadPlayerHistory(
+        playerId: String,
+        limit: Int = 20,
+        analysisOnly: Boolean = false,
+        onComplete: (List<HistoryMatch>) -> Unit
+    ) {
         val request = Request.Builder()
             .url("https://tabletennis.setkacup.com/api/Players/ru/$playerId")
             .build()
@@ -1272,9 +1515,9 @@ class MainActivity : Activity() {
                         if (tid.isBlank()) tid = stat.optString("id", "")
                         if (tid.isNotBlank() && tid != "0") tournamentIds.add(tid)
                     }
-                    val ids = tournamentIds.toList().take(40)
+                    val ids = tournamentIds.toList().take(if (analysisOnly) 100 else 40)
                     if (ids.isEmpty()) { onComplete(emptyList()); return }
-                    loadHistoryFromTournaments(playerId, ids, 0, mutableMapOf(), onComplete)
+                    loadHistoryFromTournaments(playerId, ids, 0, mutableMapOf(), limit, analysisOnly, onComplete)
                 } catch (_: Exception) { onComplete(emptyList()) }
             }
         })
@@ -1285,11 +1528,13 @@ class MainActivity : Activity() {
         tournamentIds: List<String>,
         index: Int,
         collected: MutableMap<String, HistoryMatch>,
+        limit: Int,
+        analysisOnly: Boolean,
         onComplete: (List<HistoryMatch>) -> Unit
     ) {
         val sorted = collected.values.sortedByDescending { it.date }
-        if (sorted.size >= 20 || index >= tournamentIds.size) {
-            onComplete(sorted.take(20))
+        if (sorted.size >= limit || index >= tournamentIds.size) {
+            onComplete(sorted.take(limit))
             return
         }
         val tid = tournamentIds[index]
@@ -1297,7 +1542,7 @@ class MainActivity : Activity() {
         val request = Request.Builder().url(url).build()
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                loadHistoryFromTournaments(playerId, tournamentIds, index + 1, collected, onComplete)
+                loadHistoryFromTournaments(playerId, tournamentIds, index + 1, collected, limit, analysisOnly, onComplete)
             }
             override fun onResponse(call: Call, response: Response) {
                 val body = response.body?.string() ?: ""
@@ -1309,14 +1554,23 @@ class MainActivity : Activity() {
                             if (item.optInt("statusId", 0) != 3) continue
                             val parsed = parseHistoryMatch(item) ?: continue
                             if (parsed.player1Id == playerId || parsed.player2Id == playerId) {
-                                collected[parsed.matchId] = parsed
+                                if (!analysisOnly || isEligibleAnalysisMatch(parsed)) {
+                                    collected[parsed.matchId] = parsed
+                                }
                             }
                         }
                     }
                 } catch (_: Exception) { }
-                loadHistoryFromTournaments(playerId, tournamentIds, index + 1, collected, onComplete)
+                loadHistoryFromTournaments(playerId, tournamentIds, index + 1, collected, limit, analysisOnly, onComplete)
             }
         })
+    }
+
+    private fun isEligibleAnalysisMatch(match: HistoryMatch): Boolean {
+        val p1 = ratingInfoCache[match.player1Id] ?: return false
+        val p2 = ratingInfoCache[match.player2Id] ?: return false
+        return p1.gender && p2.gender &&
+            !isExcludedCountry(p1.country) && !isExcludedCountry(p2.country)
     }
 
     private fun parseHistoryMatch(item: JSONObject): HistoryMatch? {
