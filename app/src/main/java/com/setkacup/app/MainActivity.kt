@@ -593,14 +593,11 @@ class MainActivity : Activity() {
     private fun formatScheduleTime(startMillis: Long): String {
         val matchCalendar = Calendar.getInstance().apply { timeInMillis = startMillis }
         val todayCalendar = Calendar.getInstance()
-        val tomorrowCalendar = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }
         val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(startMillis))
         return when {
             matchCalendar.get(Calendar.YEAR) == todayCalendar.get(Calendar.YEAR) &&
-                matchCalendar.get(Calendar.DAY_OF_YEAR) == todayCalendar.get(Calendar.DAY_OF_YEAR) -> "СЕГОДНЯ • $time"
-            matchCalendar.get(Calendar.YEAR) == tomorrowCalendar.get(Calendar.YEAR) &&
-                matchCalendar.get(Calendar.DAY_OF_YEAR) == tomorrowCalendar.get(Calendar.DAY_OF_YEAR) -> "ЗАВТРА • $time"
-            else -> SimpleDateFormat("dd.MM • HH:mm", Locale.getDefault()).format(Date(startMillis))
+                matchCalendar.get(Calendar.DAY_OF_YEAR) == todayCalendar.get(Calendar.DAY_OF_YEAR) -> time
+            else -> SimpleDateFormat("dd.MM · HH:mm", Locale.getDefault()).format(Date(startMillis))
         }
     }
 
@@ -899,13 +896,15 @@ class MainActivity : Activity() {
         val players = LinearLayout(this)
         players.orientation = LinearLayout.VERTICAL
         players.setPadding(dp(12), 0, dp(5), 0)
-        val player1 = makeText(localizedPlayerName(match.player1Id, match.name1), 13.5f, Color.rgb(25, 43, 70), true)
-        player1.maxLines = 1
-        player1.ellipsize = android.text.TextUtils.TruncateAt.END
+        val player1 = createFlaggedPlayerRow(
+            match.player1Id, localizedPlayerName(match.player1Id, match.name1), 13.5f,
+            Color.rgb(25, 43, 70), true
+        )
         players.addView(player1)
-        val player2 = makeText(localizedPlayerName(match.player2Id, match.name2), 13.5f, Color.rgb(25, 43, 70), true)
-        player2.maxLines = 1
-        player2.ellipsize = android.text.TextUtils.TruncateAt.END
+        val player2 = createFlaggedPlayerRow(
+            match.player2Id, localizedPlayerName(match.player2Id, match.name2), 13.5f,
+            Color.rgb(25, 43, 70), true
+        )
         player2.setPadding(0, dp(5), 0, 0)
         players.addView(player2)
         row.addView(players, LinearLayout.LayoutParams(0, -2, 1f))
@@ -963,10 +962,14 @@ class MainActivity : Activity() {
         val players = LinearLayout(this)
         players.orientation = LinearLayout.VERTICAL
 
-        val name1 = makeText(match.name1, 13f, Color.rgb(25, 43, 70), true)
+        val name1 = createFlaggedPlayerRow(
+            match.player1Id, match.name1, 13f, Color.rgb(25, 43, 70), true
+        )
         players.addView(name1)
 
-        val name2 = makeText(match.name2, 13f, Color.rgb(25, 43, 70), true)
+        val name2 = createFlaggedPlayerRow(
+            match.player2Id, match.name2, 13f, Color.rgb(25, 43, 70), true
+        )
         name2.setPadding(0, dp(5), 0, 0)
         players.addView(name2)
 
@@ -1034,6 +1037,69 @@ class MainActivity : Activity() {
                 "${index + 1}:  $value"
             }.joinToString("     ")
         }
+    }
+
+    private fun createFlaggedPlayerRow(
+        playerId: String,
+        name: String,
+        textSize: Float,
+        textColor: Int,
+        bold: Boolean,
+        rowGravity: Int = Gravity.CENTER_VERTICAL
+    ): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = rowGravity
+        row.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
+        val flag = countryFlag(countryCache[playerId] ?: cachedScheduleCountries[playerId].orEmpty())
+        if (flag.isNotBlank()) {
+            val flagView = makeText(flag, textSize + 1f, textColor)
+            flagView.gravity = Gravity.CENTER
+            flagView.setPadding(0, 0, dp(5), 0)
+            row.addView(flagView, LinearLayout.LayoutParams(-2, -2))
+        }
+
+        val nameView = makeText(name, textSize, textColor, bold)
+        nameView.maxLines = 1
+        nameView.ellipsize = android.text.TextUtils.TruncateAt.END
+        nameView.gravity = rowGravity
+        row.addView(nameView, LinearLayout.LayoutParams(0, -2, 1f))
+        return row
+    }
+
+    private fun countryFlag(country: String): String {
+        if (country.isBlank()) return ""
+        val lower = country.lowercase(Locale.ROOT)
+        val aliases = mapOf(
+            "казахстан" to "kz", "kazakhstan" to "kz",
+            "украина" to "ua", "ukraine" to "ua",
+            "молдова" to "md", "moldova" to "md",
+            "россия" to "ru", "russia" to "ru",
+            "беларусь" to "by", "belarus" to "by",
+            "польша" to "pl", "poland" to "pl",
+            "чехия" to "cz", "czech" to "cz",
+            "румыния" to "ro", "romania" to "ro",
+            "германия" to "de", "germany" to "de",
+            "словакия" to "sk", "slovakia" to "sk",
+            "венгрия" to "hu", "hungary" to "hu",
+            "латвия" to "lv", "latvia" to "lv",
+            "литва" to "lt", "lithuania" to "lt",
+            "эстония" to "ee", "estonia" to "ee",
+            "сербия" to "rs", "serbia" to "rs",
+            "болгария" to "bg", "bulgaria" to "bg",
+            "турция" to "tr", "turkey" to "tr"
+        )
+        val code = Regex("\\b([a-z]{2})\\b").find(lower)?.groupValues?.get(1)
+            ?: aliases.entries.firstOrNull { lower.contains(it.key) }?.value
+            ?: return ""
+        if (code.length != 2 || code.any { it !in 'a'..'z' }) return ""
+        val first = Character.toCodePoint('\uD83C', (0xDDE6 + (code[0] - 'a')).toChar())
+        val second = Character.toCodePoint('\uD83C', (0xDDE6 + (code[1] - 'a')).toChar())
+        return String(Character.toChars(first)) + String(Character.toChars(second))
     }
 
     private fun localizedPlayerName(playerId: String, fallback: String): String {
@@ -1119,8 +1185,9 @@ class MainActivity : Activity() {
         initials1.background = roundedBackground(Color.rgb(135, 140, 150), 40)
         initials1.setPadding(dp(12), dp(12), dp(12), dp(12))
         left.addView(initials1)
-        val playerName1 = makeText(name1, 11.5f, Color.WHITE, true)
-        playerName1.gravity = Gravity.CENTER
+        val playerName1 = createFlaggedPlayerRow(
+            player1Id, name1, 11.5f, Color.WHITE, true, Gravity.CENTER
+        )
         playerName1.setPadding(0, dp(7), 0, 0)
         left.addView(playerName1)
         playerRow.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
@@ -1150,8 +1217,9 @@ class MainActivity : Activity() {
         initials2.background = roundedBackground(Color.rgb(135, 140, 150), 40)
         initials2.setPadding(dp(12), dp(12), dp(12), dp(12))
         right.addView(initials2)
-        val playerName2 = makeText(name2, 11.5f, Color.WHITE, true)
-        playerName2.gravity = Gravity.CENTER
+        val playerName2 = createFlaggedPlayerRow(
+            player2Id, name2, 11.5f, Color.WHITE, true, Gravity.CENTER
+        )
         playerName2.setPadding(0, dp(7), 0, 0)
         right.addView(playerName2)
         playerRow.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
