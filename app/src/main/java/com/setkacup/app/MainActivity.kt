@@ -1504,10 +1504,13 @@ class MainActivity : Activity() {
         val rating2 = p2?.ratingSc
 
         val validH2h = h2h.sortedByDescending { it.date }.filter { match ->
+            // Отсутствие записи в рейтинговом справочнике не делает матч недействительным.
+            // Исключаем только заведомо женские матчи и известные страны RO/CZ.
             val i1 = ratingInfoCache[match.player1Id]
             val i2 = ratingInfoCache[match.player2Id]
-            i1?.gender == true && i2?.gender == true &&
-                !isExcludedCountry(i1.country) && !isExcludedCountry(i2.country)
+            i1?.gender != false && i2?.gender != false &&
+                i1?.country?.let { !isExcludedCountry(it) } != false &&
+                i2?.country?.let { !isExcludedCountry(it) } != false
         }.take(5)
         val h1 = validH2h.count { historyWinnerId(it) == detailPlayer1Id }
         val h2 = validH2h.count { historyWinnerId(it) == detailPlayer2Id }
@@ -1540,7 +1543,10 @@ class MainActivity : Activity() {
         val features = mutableListOf<Triple<Double, Double, Double>>() // вес, score1, score2
         val strength1 = opponentStrength(history1, detailPlayer1Id)
         val strength2 = opponentStrength(history2, detailPlayer2Id)
-        if (strength1 != null && strength2 != null) features.add(Triple(30.0, strength1, strength2))
+        if (strength1 != null || strength2 != null) {
+            // Нет истории у одной стороны — нейтральный балл, а не поражение.
+            features.add(Triple(30.0, strength1 ?: 0.5, strength2 ?: 0.5))
+        }
 
         if (validH2h.isNotEmpty()) {
             // Сглаживание, чтобы 1 победа из 1 не превращалась в абсолютную уверенность.
@@ -1550,7 +1556,9 @@ class MainActivity : Activity() {
 
         val form1 = winRate(history1.take(10), detailPlayer1Id)
         val form2 = winRate(history2.take(10), detailPlayer2Id)
-        if (form1 != null && form2 != null) features.add(Triple(20.0, form1, form2))
+        if (form1 != null || form2 != null) {
+            features.add(Triple(20.0, form1 ?: 0.5, form2 ?: 0.5))
+        }
 
         if (rating1 != null && rating2 != null) {
             val ratingEdge = 1.0 / (1.0 + Math.pow(10.0, -(rating1 - rating2) / 12.0))
@@ -1571,8 +1579,8 @@ class MainActivity : Activity() {
         }
         val comparable1 = comparableRate(history1, detailPlayer1Id, rating1)
         val comparable2 = comparableRate(history2, detailPlayer2Id, rating2)
-        if (comparable1 != null && comparable2 != null) {
-            features.add(Triple(10.0, comparable1, comparable2))
+        if (comparable1 != null || comparable2 != null) {
+            features.add(Triple(10.0, comparable1 ?: 0.5, comparable2 ?: 0.5))
         }
 
         // Если по фактору нет данных у обоих игроков, его вес исключается и
@@ -1783,10 +1791,14 @@ class MainActivity : Activity() {
     }
 
     private fun isEligibleAnalysisMatch(match: HistoryMatch): Boolean {
-        val p1 = ratingInfoCache[match.player1Id] ?: return false
-        val p2 = ratingInfoCache[match.player2Id] ?: return false
-        return p1.gender && p2.gender &&
-            !isExcludedCountry(p1.country) && !isExcludedCountry(p2.country)
+        val p1 = ratingInfoCache[match.player1Id]
+        val p2 = ratingInfoCache[match.player2Id]
+        // gender=false означает женщину. Отсутствующая карточка игрока или
+        // неизвестная страна не должны удалять завершённый матч из истории.
+        if (p1?.gender == false || p2?.gender == false) return false
+        if (p1?.country?.let { isExcludedCountry(it) } == true) return false
+        if (p2?.country?.let { isExcludedCountry(it) } == true) return false
+        return true
     }
 
     private fun parseHistoryMatch(item: JSONObject): HistoryMatch? {
