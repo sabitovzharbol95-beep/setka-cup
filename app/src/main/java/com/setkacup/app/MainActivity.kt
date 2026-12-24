@@ -293,12 +293,9 @@ class MainActivity : Activity() {
     }
 
     private fun openSchedule() {
-        currentPage = "SCHEDULE"
-        handler.removeCallbacks(liveRefreshRunnable)
-        liveCall?.cancel()
-        updateTabs()
-        // Нажатие вкладки «Ближайшие матчи» означает явное обновление с сервера.
-        loadSchedule()
+        // При переключении вкладок показываем уже загруженное расписание из памяти.
+        // Сетевой запрос выполняется только при первом открытии или если кеш ещё не готов.
+        restoreSchedule()
     }
 
     /** Возвращает уже загруженное расписание из памяти, не обращаясь к API повторно. */
@@ -1472,7 +1469,10 @@ class MainActivity : Activity() {
                 line.setBackgroundColor(Color.rgb(235, 239, 245))
                 body.addView(line, LinearLayout.LayoutParams(-1, dp(1)))
             }
-            metric("Форма • последние матчи", "${result.formWins1}/${result.sample1}  —  ${result.formWins2}/${result.sample2}")
+            val weights = makeText("ВЕС ФАКТОРОВ: сила соперников 30% • очные 25% • форма 20% • рейтинг 15% • равный уровень 10%", 9.5f, Color.rgb(105, 115, 130), false)
+            weights.setPadding(0, 0, 0, dp(7))
+            body.addView(weights)
+            metric("Форма • последние матчи", "${result.formWins1}/${minOf(result.sample1, 10)}  —  ${result.formWins2}/${minOf(result.sample2, 10)}")
             metric("Очные встречи • до 5", "${result.h2hWins1} : ${result.h2hWins2}  (${result.h2hCount})")
             val r1 = result.rating1?.let { String.format(Locale.US, "%.1f", it) } ?: "нет"
             val r2 = result.rating2?.let { String.format(Locale.US, "%.1f", it) } ?: "нет"
@@ -1500,39 +1500,8 @@ class MainActivity : Activity() {
     ): AnalyzerResult? {
         val p1 = ratingInfoCache[detailPlayer1Id]
         val p2 = ratingInfoCache[detailPlayer2Id]
-        val base1 = p1?.ratingSc ?: medianSetkaRating.takeIf { it > 0.0 }
-        val base2 = p2?.ratingSc ?: medianSetkaRating.takeIf { it > 0.0 }
-        if (history1.isEmpty() && history2.isEmpty() && p1?.ratingSc == null && p2?.ratingSc == null) return null
-
-        fun adjustedRating(base: Double?, history: List<HistoryMatch>, playerId: String): Pair<Double, Int> {
-            val start = base ?: medianSetkaRating
-            var weightedResidual = 0.0
-            var totalWeight = 0.0
-            var coverage = 0
-            history.sortedByDescending { it.date }.take(30).forEachIndexed { index, match ->
-                val isFirst = match.player1Id == playerId
-                val opponentId = if (isFirst) match.player2Id else match.player1Id
-                val opponent = ratingInfoCache[opponentId]
-                val opponentRating = opponent?.ratingSc
-                val ownRating = start
-                val expected = if (opponentRating != null) {
-                    1.0 / (1.0 + Math.pow(10.0, -(ownRating - opponentRating) / 12.0))
-                } else 0.5
-                if (opponentRating != null) coverage++
-                val winner = historyWinnerId(match)
-                val actual = if (winner == playerId) 1.0 else if (winner.isNotBlank()) 0.0 else 0.5
-                val weight = 1.0 / (1.0 + index * 0.035)
-                weightedResidual += (actual - expected) * weight
-                totalWeight += weight
-            }
-            val performanceAdjustment = if (totalWeight > 0.0) (weightedResidual / totalWeight) * 10.0 else 0.0
-            return Pair(start + performanceAdjustment, coverage)
-        }
-
-        val a1 = adjustedRating(base1, history1, detailPlayer1Id)
-        val a2 = adjustedRating(base2, history2, detailPlayer2Id)
-        val diff = a1.first - a2.first
-        var logOdds = diff * (Math.log(10.0) / 12.0)
+        val rating1 = p1?.ratingSc
+        val rating2 = p2?.ratingSc
 
         val validH2h = h2h.sortedByDescending { it.date }.filter { match ->
             val i1 = ratingInfoCache[match.player1Id]
@@ -1540,30 +1509,95 @@ class MainActivity : Activity() {
             i1?.gender == true && i2?.gender == true &&
                 !isExcludedCountry(i1.country) && !isExcludedCountry(i2.country)
         }.take(5)
-        var h1 = 0
-        var h2 = 0
-        validH2h.forEach { match ->
-            when (historyWinnerId(match)) {
-                detailPlayer1Id -> h1++
-                detailPlayer2Id -> h2++
+        val h1 = validH2h.count { historyWinnerId(it) == detailPlayer1Id }
+        val h2 = validH2h.count { historyWinnerId(it) == detailPlayer2Id }
+
+        fun winRate(history: List<HistoryMatch>, playerId: String): Double? {
+            if (history.isEmpty()) return null
+            val decided = history.map { historyWinnerId(it) }.filter { it.isNotBlank() }
+            if (decided.isEmpty()) return null
+            return decided.count { it == playerId }.toDouble() / decided.size
+        }
+
+        // 30%: качество побед — победы над более сильными соперниками ценнее.
+        fun opponentStrength(history: List<HistoryMatch>, playerId: String): Double? {
+            val rated = history.mapNotNull { match ->
+                val opponentId = if (match.player1Id == playerId) match.player2Id else match.player1Id
+                val opponentRating = ratingInfoCache[opponentId]?.ratingSc ?: return@mapNotNull null
+                val winner = historyWinnerId(match)
+                if (winner.isBlank()) return@mapNotNull null
+                val won = winner == playerId
+                val relativeStrength = if (medianSetkaRating > 0.0)
+                    (opponentRating / medianSetkaRating).coerceIn(0.5, 1.5) / 1.5
+                else 0.5
+                // Балл матча: победа над сильным соперником > победа над слабым;
+                // поражение над сильным штрафуется меньше, чем поражение слабому.
+                (if (won) 0.5 + relativeStrength * 0.5 else 0.5 - (1.0 - relativeStrength) * 0.5)
             }
+            return rated.takeIf { it.size >= 3 }?.average()
         }
+
+        val features = mutableListOf<Triple<Double, Double, Double>>() // вес, score1, score2
+        val strength1 = opponentStrength(history1, detailPlayer1Id)
+        val strength2 = opponentStrength(history2, detailPlayer2Id)
+        if (strength1 != null && strength2 != null) features.add(Triple(30.0, strength1, strength2))
+
         if (validH2h.isNotEmpty()) {
-            val h2hRate = (h1 + 1.0) / (validH2h.size + 2.0)
-            val h2hLogOdds = Math.log(h2hRate / (1.0 - h2hRate))
-            val influence = (validH2h.size.toDouble() / (validH2h.size + 5.0)) * 0.25
-            logOdds += h2hLogOdds * influence
+            // Сглаживание, чтобы 1 победа из 1 не превращалась в абсолютную уверенность.
+            val rate = (h1 + 1.0) / (validH2h.size + 2.0)
+            features.add(Triple(25.0, rate, 1.0 - rate))
         }
-        val probability1 = (100.0 / (1.0 + Math.exp(-logOdds))).toInt().coerceIn(5, 95)
+
+        val form1 = winRate(history1.take(10), detailPlayer1Id)
+        val form2 = winRate(history2.take(10), detailPlayer2Id)
+        if (form1 != null && form2 != null) features.add(Triple(20.0, form1, form2))
+
+        if (rating1 != null && rating2 != null) {
+            val ratingEdge = 1.0 / (1.0 + Math.pow(10.0, -(rating1 - rating2) / 12.0))
+            features.add(Triple(15.0, ratingEdge, 1.0 - ratingEdge))
+        }
+
+        // 10%: результаты против игроков близкого рейтингового уровня.
+        fun comparableRate(history: List<HistoryMatch>, playerId: String, ownRating: Double?): Double? {
+            if (ownRating == null) return null
+            val close = history.mapNotNull { match ->
+                val opponentId = if (match.player1Id == playerId) match.player2Id else match.player1Id
+                val opponentRating = ratingInfoCache[opponentId]?.ratingSc ?: return@mapNotNull null
+                if (kotlin.math.abs(opponentRating - ownRating) > maxOf(8.0, ownRating * 0.12)) return@mapNotNull null
+                val winner = historyWinnerId(match)
+                if (winner.isBlank()) null else if (winner == playerId) 1.0 else 0.0
+            }
+            return close.takeIf { it.size >= 2 }?.average()
+        }
+        val comparable1 = comparableRate(history1, detailPlayer1Id, rating1)
+        val comparable2 = comparableRate(history2, detailPlayer2Id, rating2)
+        if (comparable1 != null && comparable2 != null) {
+            features.add(Triple(10.0, comparable1, comparable2))
+        }
+
+        // Если по фактору нет данных у обоих игроков, его вес исключается и
+        // оставшиеся веса нормируются. Отсутствие данных не считается поражением.
+        if (features.isEmpty()) return null
+        val totalWeight = features.sumOf { it.first }
+        val weightedDifference = features.sumOf { (weight, score1, score2) ->
+            (weight / totalWeight) * (score1 - score2)
+        }
+        var probability1 = (50.0 + weightedDifference * 45.0).toInt().coerceIn(5, 95)
+        // Если у одного из игроков нет истории, ограничиваем прогноз диапазоном 35–65%:
+        // один рейтинг или малая выборка не должны создавать ложные 90–95%.
+        if (history1.isEmpty() || history2.isEmpty()) {
+            probability1 = probability1.coerceIn(35, 65)
+        }
         val probability2 = 100 - probability1
+
         val minSample = minOf(history1.size, history2.size)
         val confidence = when {
-            minSample >= 25 && validH2h.size >= 3 && (a1.second + a2.second) >= 30 -> "высокий"
+            minSample >= 25 && validH2h.size >= 3 && (strength1 != null && strength2 != null) -> "высокий"
             minSample >= 12 && validH2h.size >= 2 -> "средний"
             else -> "ограниченный"
         }
         fun formWins(history: List<HistoryMatch>, playerId: String): Int =
-            history.count { historyWinnerId(it) == playerId }
+            history.take(10).count { historyWinnerId(it) == playerId }
         fun averageOpponentRating(history: List<HistoryMatch>, playerId: String): Double? {
             val values = history.mapNotNull { match ->
                 val opponentId = if (match.player1Id == playerId) match.player2Id else match.player1Id
@@ -1573,8 +1607,10 @@ class MainActivity : Activity() {
         }
         return AnalyzerResult(
             probability1, probability2, history1.size, history2.size,
-            validH2h.size, h1, h2, p1?.ratingSc, p2?.ratingSc,
-            a1.second + a2.second, confidence,
+            validH2h.size, h1, h2, rating1, rating2,
+            history1.count { match -> ratingInfoCache[if (match.player1Id == detailPlayer1Id) match.player2Id else match.player1Id]?.ratingSc != null } +
+                history2.count { match -> ratingInfoCache[if (match.player1Id == detailPlayer2Id) match.player2Id else match.player1Id]?.ratingSc != null },
+            confidence,
             formWins(history1, detailPlayer1Id), formWins(history2, detailPlayer2Id),
             averageOpponentRating(history1, detailPlayer1Id),
             averageOpponentRating(history2, detailPlayer2Id)
