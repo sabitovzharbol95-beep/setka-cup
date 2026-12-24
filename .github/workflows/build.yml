@@ -1,3 +1,4 @@
+
 name: Build SETKA CUP APK
 
 on:
@@ -25,8 +26,36 @@ jobs:
         with:
           gradle-version: 8.9
 
+      - name: Check AndroidManifest XML
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          import os
+
+          print("=== Найденные AndroidManifest.xml ===")
+
+          for root, dirs, files in os.walk("."):
+              dirs[:] = [d for d in dirs if d != ".git"]
+              if "AndroidManifest.xml" in files:
+                  print(os.path.join(root, "AndroidManifest.xml"))
+
+          path = "app/src/main/AndroidManifest.xml"
+
+          print("\n=== Проверка основного Manifest ===")
+
+          try:
+              ET.parse(path)
+              print("XML корректен:", path)
+          except ET.ParseError as e:
+              print("ОШИБКА XML:", e)
+              raise
+          except Exception as e:
+              print("ОШИБКА ФАЙЛА:", e)
+              raise
+          PY
+
       - name: Build APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
