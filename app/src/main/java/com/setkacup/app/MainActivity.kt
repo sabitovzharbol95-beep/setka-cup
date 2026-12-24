@@ -58,6 +58,7 @@ class MainActivity : Activity() {
     private var detailTabs: LinearLayout? = null
     private var detailHeader: LinearLayout? = null
     private var detailAnalyzerView: TextView? = null
+    private var detailAnalyzerBody: LinearLayout? = null
     private var detailAnalyzerLoaded1 = false
     private var detailAnalyzerLoaded2 = false
     private var detailAnalyzerHistory1: List<HistoryMatch> = emptyList()
@@ -104,7 +105,11 @@ class MainActivity : Activity() {
         val rating1: Double?,
         val rating2: Double?,
         val opponentRatingCoverage: Int,
-        val confidence: String
+        val confidence: String,
+        val formWins1: Int,
+        val formWins2: Int,
+        val averageOpponentRating1: Double?,
+        val averageOpponentRating2: Double?
     )
 
     private data class LiveCardViews(
@@ -164,23 +169,23 @@ class MainActivity : Activity() {
         header.setPadding(dp(16), dp(13), dp(16), dp(12))
         header.setBackgroundColor(Color.rgb(16, 35, 66))
 
-        val title = makeText(
-            "SETKA CUP",
-            23f,
-            Color.WHITE,
-            true
-        )
-        title.gravity = Gravity.CENTER
-        header.addView(title)
-
-        val subtitle = makeText(
-            "НАСТОЛЬНЫЙ ТЕННИС",
-            10f,
-            Color.rgb(185, 202, 225),
-            true
-        )
-        subtitle.gravity = Gravity.CENTER
-        header.addView(subtitle)
+        val brandRow = LinearLayout(this)
+        brandRow.orientation = LinearLayout.HORIZONTAL
+        brandRow.gravity = Gravity.CENTER
+        val brandMark = makeText("🏓", 25f, Color.WHITE, true)
+        brandMark.gravity = Gravity.CENTER
+        brandMark.setPadding(0, 0, dp(9), 0)
+        brandRow.addView(brandMark)
+        val brandText = LinearLayout(this)
+        brandText.orientation = LinearLayout.VERTICAL
+        brandText.gravity = Gravity.CENTER_VERTICAL
+        val title = makeText("SETKA CUP", 21f, Color.WHITE, true)
+        title.letterSpacing = 0.04f
+        brandText.addView(title)
+        val subtitle = makeText("TABLE TENNIS • LIVE ANALYTICS", 9f, Color.rgb(185, 202, 225), true)
+        brandText.addView(subtitle)
+        brandRow.addView(brandText)
+        header.addView(brandRow)
 
         root.addView(header)
 
@@ -194,14 +199,14 @@ class MainActivity : Activity() {
 
         tabs.addView(
             scheduleTab,
-            LinearLayout.LayoutParams(0, dp(50), 1f).apply {
+            LinearLayout.LayoutParams(0, dp(44), 1f).apply {
                 marginEnd = dp(5)
             }
         )
 
         tabs.addView(
             liveTab,
-            LinearLayout.LayoutParams(0, dp(50), 1f).apply {
+            LinearLayout.LayoutParams(0, dp(44), 1f).apply {
                 marginStart = dp(5)
             }
         )
@@ -879,27 +884,46 @@ class MainActivity : Activity() {
 
     private fun addScheduleCard(match: ScheduleMatch) {
         val card = createCard()
+        card.setPadding(dp(10), dp(9), dp(10), dp(9))
 
-        val time = makeText(
-            match.time,
-            12f,
-            Color.rgb(125, 130, 140),
-            true
-        )
-        card.addView(time)
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
 
-        addPlayerName(card, match.name1)
-        addPlayerName(card, match.name2)
+        val timeBadge = makeText(match.time, 12f, Color.rgb(35, 112, 235), true)
+        timeBadge.gravity = Gravity.CENTER
+        timeBadge.background = roundedBackground(Color.rgb(235, 243, 255), 9)
+        timeBadge.setPadding(dp(8), dp(10), dp(8), dp(10))
+        row.addView(timeBadge, LinearLayout.LayoutParams(dp(64), -2))
+
+        val players = LinearLayout(this)
+        players.orientation = LinearLayout.VERTICAL
+        players.setPadding(dp(12), 0, dp(5), 0)
+        val player1 = makeText(localizedPlayerName(match.player1Id, match.name1), 13.5f, Color.rgb(25, 43, 70), true)
+        player1.maxLines = 1
+        player1.ellipsize = android.text.TextUtils.TruncateAt.END
+        players.addView(player1)
+        val player2 = makeText(localizedPlayerName(match.player2Id, match.name2), 13.5f, Color.rgb(25, 43, 70), true)
+        player2.maxLines = 1
+        player2.ellipsize = android.text.TextUtils.TruncateAt.END
+        player2.setPadding(0, dp(5), 0, 0)
+        players.addView(player2)
+        row.addView(players, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val arrow = makeText("›", 25f, Color.rgb(145, 158, 178), true)
+        arrow.gravity = Gravity.CENTER
+        row.addView(arrow, LinearLayout.LayoutParams(dp(22), -2))
+        card.addView(row)
+
         card.isClickable = true
         card.setOnClickListener {
             openMatchDetails(
                 match.player1Id, match.player2Id,
                 localizedPlayerName(match.player1Id, match.name1),
                 localizedPlayerName(match.player2Id, match.name2),
-                "${match.time}"
+                match.time
             )
         }
-
         content.addView(card)
     }
 
@@ -912,14 +936,15 @@ class MainActivity : Activity() {
 
         val liveLabel = makeText(
             "● LIVE",
-            11f,
-            Color.rgb(220, 55, 70),
+            10f,
+            Color.rgb(20, 145, 85),
             true
         )
-        top.addView(
-            liveLabel,
-            LinearLayout.LayoutParams(0, -2, 1f)
-        )
+        liveLabel.background = roundedBackground(Color.rgb(225, 248, 237), 8)
+        liveLabel.setPadding(dp(8), dp(4), dp(8), dp(4))
+        top.addView(liveLabel, LinearLayout.LayoutParams(-2, -2))
+        val topSpacer = Space(this)
+        top.addView(topSpacer, LinearLayout.LayoutParams(0, 1, 1f))
 
         val time = makeText(
             match.time,
@@ -1058,6 +1083,7 @@ class MainActivity : Activity() {
         detailAnalyzerH2hReady = false
         detailAnalyzerH2h = emptyList()
         detailAnalyzerView = null
+        detailAnalyzerBody = null
         detailWinView1 = null
         detailWinView2 = null
 
@@ -1134,14 +1160,19 @@ class MainActivity : Activity() {
 
         val analyzerCard = createCard()
         analyzerCard.setPadding(dp(14), dp(13), dp(14), dp(13))
-        val analyzerTitle = makeText("АНАЛИЗ ВЕРОЯТНОСТИ ПОБЕДЫ", 12f, Color.rgb(35, 112, 235), true)
+        val analyzerTitle = makeText("АНАЛИЗ МАТЧА", 13f, Color.rgb(35, 112, 235), true)
         analyzerCard.addView(analyzerTitle)
-        val analyzerText = makeText("Загружаем рейтинги и последние матчи игроков...", 13f, Color.rgb(65, 75, 90), false)
-        analyzerText.setPadding(0, dp(8), 0, 0)
+        val analyzerText = makeText("Загружаем рейтинги и последние матчи игроков...", 12.5f, Color.rgb(75, 85, 100), false)
+        analyzerText.setPadding(0, dp(10), 0, dp(4))
         detailAnalyzerView = analyzerText
         analyzerCard.addView(analyzerText)
-        val analyzerNote = makeText("Оценка ориентировочная и не гарантирует результат.", 10.5f, Color.rgb(130, 135, 145), false)
-        analyzerNote.setPadding(0, dp(7), 0, 0)
+        val analyzerBody = LinearLayout(this)
+        analyzerBody.orientation = LinearLayout.VERTICAL
+        analyzerBody.visibility = ViewGroup.GONE
+        detailAnalyzerBody = analyzerBody
+        analyzerCard.addView(analyzerBody)
+        val analyzerNote = makeText("Расчёт ориентировочный: модель ещё не откалибрована на независимой выборке результатов и не гарантирует исход матча.", 10f, Color.rgb(130, 135, 145), false)
+        analyzerNote.setPadding(0, dp(9), 0, 0)
         analyzerCard.addView(analyzerNote)
         val analyzerParams = LinearLayout.LayoutParams(-1, -2)
         analyzerParams.topMargin = dp(10)
@@ -1309,19 +1340,88 @@ class MainActivity : Activity() {
         )
         runOnUiThread {
             if (currentPage != "DETAILS" || token != detailRequestToken) return@runOnUiThread
-            val view = detailAnalyzerView ?: return@runOnUiThread
+            val loading = detailAnalyzerView ?: return@runOnUiThread
+            val body = detailAnalyzerBody ?: return@runOnUiThread
             if (result == null) {
-                view.text = "Недостаточно данных для расчёта. Нужны рейтинги и завершённые мужские матчи."
+                loading.text = "Недостаточно данных для расчёта. Не удалось получить рейтинги или завершённые мужские матчи."
                 return@runOnUiThread
             }
+            loading.visibility = ViewGroup.GONE
+            body.visibility = ViewGroup.VISIBLE
+            body.removeAllViews()
+
+            val players = LinearLayout(this)
+            players.orientation = LinearLayout.HORIZONTAL
+            players.gravity = Gravity.CENTER_VERTICAL
+
+            fun probabilityColumn(name: String, probability: Int, align: Int): LinearLayout {
+                val column = LinearLayout(this)
+                column.orientation = LinearLayout.VERTICAL
+                column.gravity = align
+                val pct = makeText("${probability}%", 25f, if (probability >= 50) Color.rgb(25, 145, 90) else Color.rgb(55, 90, 150), true)
+                pct.gravity = align
+                val player = makeText(name, 11.5f, Color.rgb(45, 55, 70), true)
+                player.gravity = align
+                player.maxLines = 2
+                column.addView(pct)
+                column.addView(player)
+                return column
+            }
+            players.addView(probabilityColumn(detailName1, result.probability1, Gravity.START), LinearLayout.LayoutParams(0, -2, 1f))
+            val vs = makeText("VS", 11f, Color.rgb(130, 140, 155), true)
+            vs.gravity = Gravity.CENTER
+            players.addView(vs)
+            players.addView(probabilityColumn(detailName2, result.probability2, Gravity.END), LinearLayout.LayoutParams(0, -2, 1f))
+            body.addView(players)
+
+            val bar = LinearLayout(this)
+            bar.orientation = LinearLayout.HORIZONTAL
+            bar.background = roundedBackground(Color.rgb(232, 237, 245), 8)
+            bar.clipToOutline = true
+            val firstBar = TextView(this)
+            firstBar.setBackgroundColor(Color.rgb(35, 112, 235))
+            bar.addView(firstBar, LinearLayout.LayoutParams(0, dp(9), result.probability1.toFloat()))
+            val secondBar = TextView(this)
+            secondBar.setBackgroundColor(Color.rgb(35, 175, 115))
+            bar.addView(secondBar, LinearLayout.LayoutParams(0, dp(9), result.probability2.toFloat()))
+            val barParams = LinearLayout.LayoutParams(-1, dp(9))
+            barParams.topMargin = dp(10)
+            barParams.bottomMargin = dp(12)
+            body.addView(bar, barParams)
+
+            fun metric(label: String, value: String) {
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(0, dp(5), 0, dp(5))
+                val leftText = makeText(label, 11f, Color.rgb(105, 115, 130), false)
+                row.addView(leftText, LinearLayout.LayoutParams(0, -2, 1f))
+                val rightText = makeText(value, 11.5f, Color.rgb(35, 48, 68), true)
+                rightText.gravity = Gravity.END
+                row.addView(rightText)
+                body.addView(row)
+                val line = TextView(this)
+                line.setBackgroundColor(Color.rgb(235, 239, 245))
+                body.addView(line, LinearLayout.LayoutParams(-1, dp(1)))
+            }
+            metric("Форма • последние матчи", "${result.formWins1}/${result.sample1}  —  ${result.formWins2}/${result.sample2}")
+            metric("Очные встречи • до 5", "${result.h2hWins1} : ${result.h2hWins2}  (${result.h2hCount})")
             val r1 = result.rating1?.let { String.format(Locale.US, "%.1f", it) } ?: "нет"
             val r2 = result.rating2?.let { String.format(Locale.US, "%.1f", it) } ?: "нет"
-            view.text = "${result.probability1}%  ${detailName1}\n${result.probability2}%  ${detailName2}\n\n" +
-                "Выборка: ${result.sample1} и ${result.sample2} матчей из последних 30\n" +
-                "Очные встречи: ${result.h2hCount} из последних 5 (${result.h2hWins1}:${result.h2hWins2})\n" +
-                "Рейтинг Setka Cup: $r1 — $r2\n" +
-                "Соперники с известным рейтингом: ${result.opponentRatingCoverage}\n" +
-                "Объём данных: ${result.confidence}"
+            metric("Рейтинг Setka Cup", "$r1  —  $r2")
+            val o1 = result.averageOpponentRating1?.let { String.format(Locale.US, "%.1f", it) } ?: "нет данных"
+            val o2 = result.averageOpponentRating2?.let { String.format(Locale.US, "%.1f", it) } ?: "нет данных"
+            metric("Средний рейтинг соперников", "$o1  —  $o2")
+            metric("Рейтинги соперников учтены", "${result.opponentRatingCoverage} матчей")
+
+            val confidenceColor = when (result.confidence) {
+                "высокий" -> Color.rgb(25, 145, 90)
+                "средний" -> Color.rgb(205, 135, 25)
+                else -> Color.rgb(125, 135, 150)
+            }
+            val confidence = makeText("Надёжность данных: ${result.confidence.uppercase(Locale.getDefault())}", 10.5f, confidenceColor, true)
+            confidence.setPadding(0, dp(8), 0, 0)
+            body.addView(confidence)
         }
     }
 
@@ -1394,10 +1494,22 @@ class MainActivity : Activity() {
             minSample >= 12 && validH2h.size >= 2 -> "средний"
             else -> "ограниченный"
         }
+        fun formWins(history: List<HistoryMatch>, playerId: String): Int =
+            history.count { historyWinnerId(it) == playerId }
+        fun averageOpponentRating(history: List<HistoryMatch>, playerId: String): Double? {
+            val values = history.mapNotNull { match ->
+                val opponentId = if (match.player1Id == playerId) match.player2Id else match.player1Id
+                ratingInfoCache[opponentId]?.ratingSc
+            }
+            return values.takeIf { it.isNotEmpty() }?.average()
+        }
         return AnalyzerResult(
             probability1, probability2, history1.size, history2.size,
             validH2h.size, h1, h2, p1?.ratingSc, p2?.ratingSc,
-            a1.second + a2.second, confidence
+            a1.second + a2.second, confidence,
+            formWins(history1, detailPlayer1Id), formWins(history2, detailPlayer2Id),
+            averageOpponentRating(history1, detailPlayer1Id),
+            averageOpponentRating(history2, detailPlayer2Id)
         )
     }
 
@@ -1714,12 +1826,12 @@ class MainActivity : Activity() {
     private fun createCard(): LinearLayout {
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
-        card.setPadding(dp(12), dp(10), dp(12), dp(10))
+        card.setPadding(dp(12), dp(11), dp(12), dp(11))
         card.background = roundedBackground(
             Color.WHITE,
-            13
+            15
         ).apply { setStroke(dp(1), Color.rgb(229, 235, 243)) }
-        card.elevation = dp(1).toFloat()
+        card.elevation = dp(2).toFloat()
 
         val params = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
