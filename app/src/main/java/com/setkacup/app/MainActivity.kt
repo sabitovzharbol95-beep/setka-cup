@@ -88,7 +88,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (currentPage == "LIVE") {
                 loadLive()
-                handler.postDelayed(this, 3000)
+                handler.postDelayed(this, 333)
             }
         }
     }
@@ -120,18 +120,18 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(Color.rgb(245, 246, 249))
+        root.setBackgroundColor(Color.rgb(242, 245, 250))
 
         val header = LinearLayout(this)
         header.orientation = LinearLayout.VERTICAL
         header.gravity = Gravity.CENTER
-        header.setPadding(dp(16), dp(20), dp(16), dp(18))
-        header.setBackgroundColor(Color.WHITE)
+        header.setPadding(dp(16), dp(13), dp(16), dp(12))
+        header.setBackgroundColor(Color.rgb(16, 35, 66))
 
         val title = makeText(
             "SETKA CUP",
-            26f,
-            Color.rgb(35, 38, 45),
+            23f,
+            Color.WHITE,
             true
         )
         title.gravity = Gravity.CENTER
@@ -139,8 +139,8 @@ class MainActivity : Activity() {
 
         val subtitle = makeText(
             "НАСТОЛЬНЫЙ ТЕННИС",
-            11f,
-            Color.rgb(125, 130, 140),
+            10f,
+            Color.rgb(185, 202, 225),
             true
         )
         subtitle.gravity = Gravity.CENTER
@@ -150,8 +150,8 @@ class MainActivity : Activity() {
 
         val tabs = LinearLayout(this)
         tabs.orientation = LinearLayout.HORIZONTAL
-        tabs.setPadding(dp(12), dp(10), dp(12), dp(10))
-        tabs.setBackgroundColor(Color.WHITE)
+        tabs.setPadding(dp(10), dp(7), dp(10), dp(7))
+        tabs.setBackgroundColor(Color.rgb(16, 35, 66))
 
         scheduleTab = makeTab("БЛИЖАЙШИЕ МАТЧИ")
         liveTab = makeTab("LIVE МАТЧИ")
@@ -177,7 +177,7 @@ class MainActivity : Activity() {
 
         content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
-        content.setPadding(dp(15), dp(14), dp(15), dp(24))
+        content.setPadding(dp(11), dp(10), dp(11), dp(18))
 
         mainScroll.addView(content)
 
@@ -213,12 +213,12 @@ class MainActivity : Activity() {
     }
 
     private fun makeTab(value: String): TextView {
-        val tab = makeText(value, 12f, Color.rgb(35, 38, 45), true)
+        val tab = makeText(value, 10.5f, Color.rgb(205, 216, 232), true)
         tab.gravity = Gravity.CENTER
         tab.setPadding(dp(5), 0, dp(5), 0)
         tab.background = roundedBackground(
-            Color.rgb(238, 240, 245),
-            12
+            Color.rgb(34, 55, 88),
+            10
         )
         return tab
     }
@@ -226,28 +226,28 @@ class MainActivity : Activity() {
     private fun updateTabs() {
         if (currentPage == "SCHEDULE") {
             scheduleTab.background = roundedBackground(
-                Color.rgb(35, 190, 120),
-                12
+                Color.rgb(35, 112, 235),
+                10
             )
-            scheduleTab.setTextColor(Color.rgb(5, 30, 25))
+            scheduleTab.setTextColor(Color.WHITE)
 
             liveTab.background = roundedBackground(
-                Color.rgb(238, 240, 245),
-                12
+                Color.rgb(34, 55, 88),
+                10
             )
-            liveTab.setTextColor(Color.rgb(35, 38, 45))
+            liveTab.setTextColor(Color.rgb(205, 216, 232))
         } else {
             liveTab.background = roundedBackground(
-                Color.rgb(35, 190, 120),
-                12
+                Color.rgb(35, 112, 235),
+                10
             )
-            liveTab.setTextColor(Color.rgb(5, 30, 25))
+            liveTab.setTextColor(Color.WHITE)
 
             scheduleTab.background = roundedBackground(
-                Color.rgb(238, 240, 245),
-                12
+                Color.rgb(34, 55, 88),
+                10
             )
-            scheduleTab.setTextColor(Color.rgb(35, 38, 45))
+            scheduleTab.setTextColor(Color.rgb(205, 216, 232))
         }
     }
 
@@ -285,11 +285,11 @@ class MainActivity : Activity() {
         liveCards.clear()
         content.removeAllViews()
 
-        addText("LIVE МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
+        addText("LIVE МАТЧИ", 17f, Color.rgb(20, 42, 76), true)
         addText(
-            "Текущие матчи • обновление каждые 3 секунды",
-            13f,
-            Color.rgb(125, 130, 140)
+            "Текущие матчи • обновление 3 раза в секунду",
+            11f,
+            Color.rgb(112, 125, 145)
         )
 
         liveCountText = makeText(
@@ -349,7 +349,7 @@ class MainActivity : Activity() {
         val token = scheduleRequestToken
 
         content.removeAllViews()
-        addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
+        addText("БЛИЖАЙШИЕ МАТЧИ", 17f, Color.rgb(20, 42, 76), true)
         addText("Загрузка матчей на ближайшие 24 часа...", 15f)
 
         val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -412,7 +412,7 @@ class MainActivity : Activity() {
                 cachedScheduleCountries = emptyMap()
                 scheduleCacheReady = true
                 content.removeAllViews()
-                addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
+                addText("БЛИЖАЙШИЕ МАТЧИ", 17f, Color.rgb(20, 42, 76), true)
                 addEmptyMessage(if (errors.get() > 0) "Не удалось загрузить расписание. Проверьте интернет и попробуйте ещё раз." else "На ближайшие 24 часа турниры не запланированы.")
             } else {
                 loadMatchesFromTournaments(ids, token)
@@ -422,7 +422,7 @@ class MainActivity : Activity() {
 
     private fun loadMatchesFromTournaments(tournamentIds: List<String>, token: Int) {
         content.removeAllViews()
-        addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
+        addText("БЛИЖАЙШИЕ МАТЧИ", 17f, Color.rgb(20, 42, 76), true)
         addText("Получаем матчи из ${tournamentIds.size} турниров...", 14f)
 
         val matchesById = ConcurrentHashMap<String, JSONObject>()
@@ -504,7 +504,7 @@ class MainActivity : Activity() {
                 cachedScheduleCountries = emptyMap()
                 scheduleCacheReady = true
                 content.removeAllViews()
-                addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
+                addText("БЛИЖАЙШИЕ МАТЧИ", 17f, Color.rgb(20, 42, 76), true)
                 addEmptyMessage("Подходящих предстоящих матчей на ближайшие 24 часа нет.")
             } else {
                 addLoadingMessage("Проверка стран игроков...")
@@ -530,8 +530,8 @@ class MainActivity : Activity() {
         scheduleCacheReady = true
 
         content.removeAllViews()
-        addText("БЛИЖАЙШИЕ МАТЧИ", 21f, Color.rgb(35, 38, 45), true)
-        addText("Расписание на следующие 24 часа", 13f, Color.rgb(125, 130, 140))
+        addText("БЛИЖАЙШИЕ МАТЧИ", 17f, Color.rgb(20, 42, 76), true)
+        addText("Расписание на следующие 24 часа", 11f, Color.rgb(112, 125, 145))
 
         var shown = 0
         for (match in schedule) {
@@ -876,8 +876,8 @@ class MainActivity : Activity() {
 
         val liveLabel = makeText(
             "● LIVE",
-            13f,
-            Color.rgb(45, 220, 135),
+            11f,
+            Color.rgb(220, 55, 70),
             true
         )
         top.addView(
@@ -897,16 +897,16 @@ class MainActivity : Activity() {
         val names = LinearLayout(this)
         names.orientation = LinearLayout.HORIZONTAL
         names.gravity = Gravity.CENTER_VERTICAL
-        names.setPadding(0, dp(14), 0, dp(10))
+        names.setPadding(0, dp(9), 0, dp(7))
 
         val players = LinearLayout(this)
         players.orientation = LinearLayout.VERTICAL
 
-        val name1 = makeText(match.name1, 15f, Color.rgb(35, 38, 45), true)
+        val name1 = makeText(match.name1, 13f, Color.rgb(25, 43, 70), true)
         players.addView(name1)
 
-        val name2 = makeText(match.name2, 15f, Color.rgb(35, 38, 45), true)
-        name2.setPadding(0, dp(9), 0, 0)
+        val name2 = makeText(match.name2, 13f, Color.rgb(25, 43, 70), true)
+        name2.setPadding(0, dp(5), 0, 0)
         players.addView(name2)
 
         names.addView(
@@ -916,8 +916,8 @@ class MainActivity : Activity() {
 
         val score = makeText(
             "${match.score1} : ${match.score2}",
-            25f,
-            Color.rgb(45, 220, 135),
+            22f,
+            Color.rgb(25, 112, 235),
             true
         )
         score.gravity = Gravity.CENTER
@@ -1030,8 +1030,8 @@ class MainActivity : Activity() {
         val header = LinearLayout(this)
         header.orientation = LinearLayout.VERTICAL
         header.gravity = Gravity.CENTER
-        header.setPadding(dp(14), dp(18), dp(14), dp(18))
-        header.background = roundedBackground(Color.rgb(25, 27, 32), 18)
+        header.setPadding(dp(12), dp(13), dp(12), dp(13))
+        header.background = roundedBackground(Color.rgb(16, 35, 66), 16)
 
         val playerRow = LinearLayout(this)
         playerRow.orientation = LinearLayout.HORIZONTAL
@@ -1050,7 +1050,7 @@ class MainActivity : Activity() {
         initials1.background = roundedBackground(Color.rgb(135, 140, 150), 40)
         initials1.setPadding(dp(12), dp(12), dp(12), dp(12))
         left.addView(initials1)
-        val playerName1 = makeText(name1, 13f, Color.WHITE, true)
+        val playerName1 = makeText(name1, 11.5f, Color.WHITE, true)
         playerName1.gravity = Gravity.CENTER
         playerName1.setPadding(0, dp(7), 0, 0)
         left.addView(playerName1)
@@ -1081,7 +1081,7 @@ class MainActivity : Activity() {
         initials2.background = roundedBackground(Color.rgb(135, 140, 150), 40)
         initials2.setPadding(dp(12), dp(12), dp(12), dp(12))
         right.addView(initials2)
-        val playerName2 = makeText(name2, 13f, Color.WHITE, true)
+        val playerName2 = makeText(name2, 11.5f, Color.WHITE, true)
         playerName2.gravity = Gravity.CENTER
         playerName2.setPadding(0, dp(7), 0, 0)
         right.addView(playerName2)
@@ -1089,7 +1089,7 @@ class MainActivity : Activity() {
         header.addView(playerRow)
         content.addView(header)
 
-        val sectionTitle = makeText("Прошедшие матчи", 21f, Color.rgb(35, 38, 45), true)
+        val sectionTitle = makeText("Прошедшие матчи", 17f, Color.rgb(20, 42, 76), true)
         sectionTitle.gravity = Gravity.CENTER
         sectionTitle.setPadding(0, dp(20), 0, dp(12))
         content.addView(sectionTitle)
@@ -1201,15 +1201,15 @@ class MainActivity : Activity() {
             val selected = detailSelectedTab == key
             val tab = TextView(this)
             tab.text = label
-            tab.textSize = if (key == "H2H") 14f else 16f
+            tab.textSize = if (key == "H2H") 12f else 13f
             tab.gravity = Gravity.CENTER
             tab.setTypeface(null, Typeface.BOLD)
             tab.setTextColor(if (selected) Color.WHITE else Color.rgb(65, 70, 80))
             tab.background = roundedBackground(
-                if (selected) Color.rgb(35, 35, 40) else Color.TRANSPARENT,
-                28
+                if (selected) Color.rgb(35, 112, 235) else Color.TRANSPARENT,
+                22
             )
-            tabs.addView(tab, LinearLayout.LayoutParams(0, dp(48), weight))
+            tabs.addView(tab, LinearLayout.LayoutParams(0, dp(40), weight))
             tab.setOnClickListener {
                 detailSelectedTab = key
                 renderDetailTabs()
@@ -1230,7 +1230,7 @@ class MainActivity : Activity() {
             "PLAYER2" -> "${detailName2} — последние 20 матчей"
             else -> "Матчи между собой • последние 10"
         }
-        val heading = makeText(title, 17f, Color.rgb(35, 38, 45), true)
+        val heading = makeText(title, 14f, Color.rgb(20, 42, 76), true)
         heading.gravity = Gravity.CENTER
         heading.setPadding(0, dp(18), 0, dp(12))
         content.addView(heading)
@@ -1382,10 +1382,10 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val name1 = makeText(match.name1, 13f, Color.rgb(35, 38, 45), true)
+        val name1 = makeText(match.name1, 11.5f, Color.rgb(25, 43, 70), true)
         name1.maxLines = 2
         name1.setPadding(0, dp(5), 0, dp(5))
-        val name2 = makeText(match.name2, 13f, Color.rgb(35, 38, 45), true)
+        val name2 = makeText(match.name2, 11.5f, Color.rgb(25, 43, 70), true)
         name2.maxLines = 2
         name2.setPadding(0, dp(5), 0, dp(5))
 
@@ -1399,7 +1399,7 @@ class MainActivity : Activity() {
         }
         leftSide.addView(name1, LinearLayout.LayoutParams(0, -2, 1f))
 
-        val score = makeText("${match.score1} : ${match.score2}", 14f, Color.rgb(35, 38, 45), true)
+        val score = makeText("${match.score1} : ${match.score2}", 12f, Color.rgb(20, 42, 76), true)
         score.gravity = Gravity.CENTER
         score.setPadding(dp(5), 0, dp(5), 0)
 
@@ -1416,7 +1416,7 @@ class MainActivity : Activity() {
         card.addView(scoreRow)
 
         if (match.sets.isNotEmpty()) {
-            val sets = makeText("Партии: ${match.sets.joinToString("   ")}", 12f, Color.rgb(110, 115, 125))
+            val sets = makeText("Партии: ${match.sets.joinToString("   ")}", 10.5f, Color.rgb(110, 125, 145))
             card.addView(sets)
         }
         content.addView(card)
@@ -1460,18 +1460,18 @@ class MainActivity : Activity() {
     private fun createCard(): LinearLayout {
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
-        card.setPadding(dp(16), dp(14), dp(16), dp(14))
+        card.setPadding(dp(12), dp(10), dp(12), dp(10))
         card.background = roundedBackground(
             Color.WHITE,
-            16
-        )
-        card.elevation = dp(3).toFloat()
+            13
+        ).apply { setStroke(dp(1), Color.rgb(229, 235, 243)) }
+        card.elevation = dp(1).toFloat()
 
         val params = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        params.bottomMargin = dp(12)
+        params.bottomMargin = dp(8)
 
         card.layoutParams = params
         return card
@@ -1480,11 +1480,11 @@ class MainActivity : Activity() {
     private fun addPlayerName(card: LinearLayout, name: String) {
         val player = makeText(
             name,
-            17f,
-            Color.rgb(35, 38, 45),
+            14f,
+            Color.rgb(25, 43, 70),
             true
         )
-        player.setPadding(0, dp(12), 0, dp(3))
+        player.setPadding(0, dp(7), 0, dp(2))
         card.addView(player)
     }
 
