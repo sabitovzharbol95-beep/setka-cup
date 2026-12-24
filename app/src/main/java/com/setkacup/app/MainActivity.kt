@@ -1284,6 +1284,9 @@ class MainActivity : Activity() {
                         val array = root.optJSONArray("matches") ?: JSONArray()
                         for (i in 0 until array.length()) {
                             val item = array.optJSONObject(i) ?: continue
+                            // Для H2H учитываем только завершённые встречи.
+                            // Ближайший/будущий матч не должен попадать в статистику анализатора.
+                            if (item.optInt("statusId", 0) != 3) continue
                             parseHistoryMatch(item)?.let { parsed.add(it) }
                         }
                     }
